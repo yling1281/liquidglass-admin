@@ -1,0 +1,117 @@
+name: CI
+
+# 推 main 就出包（约 80 秒一轮）：编译 → 打未签名 IPA → 发 Release。
+# 手机上用全能签 / Sideloadly / AltStore 自签安装。
+#
+# 为什么在 GitHub 上编：Windows 没有 Xcode。public 仓库的 macOS runner 免费不限量。
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 图标由脚本现场画，不进仓库（二进制不适合走文本推送）
+      - name: Generate app icon
+        run: python3 scripts/make_icon.py
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          ls -1
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project BLECtrl.xcodeproj \
+            -target BLECtrl \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            MARKETING_VERSION="1.0.${GITHUB_RUN_NUMBER}" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            APP_BUILD="${GITHUB_SHA}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > build.log 2>&1 || { echo "===== BUILD FAILED ====="; tail -n 150 build.log; exit 1; }
+
+      - name: Package IPA
+        if: success()
+        run: |
+          set -e
+          APP="build/Release-iphoneos/BLECtrl.app"
+          test -d "$APP" || { echo "没有产物目录"; ls -R build | head -50; exit 1; }
+
+          # 确认网页真的被打进包 —— 少了它 App 起来是白屏
+          test -f "$APP/index.html" || { echo "index.html 没进 bundle"; ls -la "$APP"; exit 1; }
+
+          rm -rf Payload *.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/App.app
+          rm -rf Payload/App.app/_CodeSignature
+          rm -f  Payload/App.app/embedded.mobileprovision
+          /usr/bin/zip -qry -X BLECtrl-unsigned.ipa Payload
+
+          # 备用：adhoc 自签一份，个别签名工具更认这个
+          codesign -f -s - --deep Payload/App.app || true
+          /usr/bin/zip -qry -X BLECtrl-adhoc.ipa Payload
+
+          ls -la *.ipa
+
+      - name: Publish release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: 遥控台 build ${{ github.run_number }}
+          body: |
+            未签名 IPA，用签名工具自签后安装。
+            Build ${{ github.sha }}
+          files: |
+            BLECtrl-unsigned.ipa
+            BLECtrl-adhoc.ipa
+
+      # 失败时把编译日志发出来 —— Actions 日志接口要鉴权，公开 Release 不用
+      - name: Ensure log exists
+        if: always()
+        run: |
+          [ -s build.log ] || echo "（编译没跑到，错误在上面几步）" > build.log
+
+      - name: Collect errors
+        if: failure()
+        run: |
+          {
+            echo "构建失败。"
+            echo '```'
+            grep -E "error:" build.log 2>/dev/null | head -60 || true
+            echo '```'
+          } > errors.txt
+          cat errors.txt
+          grep -E "error:" build.log 2>/dev/null | head -15 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+
+      - name: Publish failure log
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: log-${{ github.run_number }}
+          name: 构建失败日志 ${{ github.run_number }}
+          prerelease: true
+          body_path: errors.txt
+          files: |
+            errors.txt
+            build.log

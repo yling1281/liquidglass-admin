@@ -1,0 +1,986 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>蓝牙遥控台</title>
+<style>
+  :root{
+    color-scheme:light dark;
+    --ink:#0a0a0a;
+    --paper:#ffffff;
+    --line:#e2e2e2;
+    --line-2:#0a0a0a;
+    --dim:#8b8b8b;
+    --fill:#f2f2f2;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+    --spring:cubic-bezier(.32,.72,0,1);
+    --bounce:cubic-bezier(.34,1.35,.64,1);
+    --out:cubic-bezier(.16,1,.3,1);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --ink:#f2f2f2;
+      --paper:#0b0b0b;
+      --line:#262626;
+      --line-2:#f2f2f2;
+      --dim:#7d7d7d;
+      --fill:#171717;
+    }
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  button:focus{outline:none}
+  button:focus-visible{outline:1px solid var(--ink);outline-offset:3px}
+  html,body{margin:0;padding:0;background:var(--paper)}
+  body{
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:15px;
+    line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* ── 动效基座（iOS 式弹簧） ── */
+  @keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+  @keyframes pop{0%{transform:scale(1)}38%{transform:scale(1.07)}100%{transform:scale(1)}}
+  @keyframes springIn{0%{opacity:0;transform:scale(.965)}60%{opacity:1;transform:scale(1.008)}100%{transform:scale(1)}}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+  @keyframes blink{50%{opacity:0}}
+
+  .app{
+    max-width:460px;margin:0 auto;
+    padding:calc(22px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
+  }
+  /* 首屏分层浮现 */
+  .app > *{animation:rise .58s var(--spring) both}
+  .app > :nth-child(1){animation-delay:.02s}
+  .app > :nth-child(2){animation-delay:.06s}
+  .app > :nth-child(3){animation-delay:.09s}
+  .app > :nth-child(4){animation-delay:.12s}
+  .app > :nth-child(5){animation-delay:.15s}
+  .app > :nth-child(6){animation-delay:.18s}
+  .app > :nth-child(7){animation-delay:.21s}
+  .app > :nth-child(8){animation-delay:.24s}
+  .app > :nth-child(9){animation-delay:.27s}
+  .app > :nth-child(10){animation-delay:.30s}
+  .app > :nth-child(11){animation-delay:.33s}
+  .app > :nth-child(12){animation-delay:.36s}
+
+  /* ── 页头 ── */
+  .top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px}
+  .mark{font-family:var(--mono);font-size:10px;letter-spacing:.22em;color:var(--dim);text-transform:uppercase}
+  .status{font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--dim);white-space:nowrap}
+  .status::before{content:'';display:inline-block;width:6px;height:6px;margin-right:7px;vertical-align:1px;border:1px solid var(--dim)}
+  .status[data-p="connected"]{color:var(--ink)}
+  .status[data-p="connected"]::before{background:var(--ink);border-color:var(--ink)}
+  .status[data-p="connecting"]{color:var(--ink)}
+  .status[data-p="connecting"]::before{background:var(--ink);border-color:var(--ink);animation:blink 1s steps(2,end) infinite}
+  @keyframes blink{50%{opacity:0}}
+  h1{
+    margin:0 0 4px;font-size:30px;line-height:1.2;font-weight:500;letter-spacing:-.02em;
+  }
+  .lede{margin:0;font-size:12px;color:var(--dim);letter-spacing:.02em}
+
+  /* ── 区块 ── */
+  .blk{border-top:1px solid var(--line);padding:18px 0 2px}
+  .blk:first-of-type{margin-top:22px}
+  .blk.pad{padding-bottom:18px}
+  .hd{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+  .ttl{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+  .ttl b{color:var(--ink);font-weight:400}
+  .meta{font-family:var(--mono);font-size:10.5px;color:var(--dim);letter-spacing:.06em;white-space:nowrap}
+
+  /* ── 设备 ── */
+  .dev{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}
+  .dev.in{animation:rise .52s var(--spring)}
+  .dev-name{font-size:16px;font-weight:500;letter-spacing:-.01em;word-break:break-all}
+  .dev-meta{font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-top:5px;letter-spacing:.04em;word-break:break-all}
+
+  /* ── 按钮 ── */
+  .btn{
+    display:block;width:100%;height:46px;border:1px solid var(--line-2);border-radius:0;
+    background:var(--ink);color:var(--paper);
+    font-family:inherit;font-size:13px;font-weight:500;letter-spacing:.09em;
+    cursor:pointer;
+    transition:background .26s var(--out),color .26s var(--out),border-color .26s var(--out),
+               transform .28s var(--spring),opacity .2s;
+    will-change:transform;
+  }
+  .btn:active{transform:scale(.972);opacity:.85}
+  .btn.out{background:transparent;color:var(--ink)}
+  .btn:disabled{opacity:.3;pointer-events:none}
+
+  /* ── 方形开关 ── */
+  .switch{position:relative;display:block;width:22px;height:22px;flex:0 0 auto;cursor:pointer;margin-top:1px}
+  .switch input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+  .switch i{position:absolute;inset:0;border:1px solid var(--line-2);pointer-events:none;
+    transition:background .24s var(--out),border-color .24s var(--out)}
+  .switch i::after{
+    content:'';position:absolute;left:6px;top:3px;width:6px;height:10px;
+    border-right:1.5px solid var(--paper);border-bottom:1.5px solid var(--paper);
+    transform:rotate(40deg) scale(.3);opacity:0;transform-origin:60% 60%;
+    transition:opacity .14s linear,transform .32s var(--bounce);
+  }
+  .switch input:checked + i{background:var(--ink)}
+  .switch input:checked + i::after{opacity:1;transform:rotate(40deg) scale(1)}
+
+  /* ── 模式 ── */
+  .modes{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border-left:1px solid var(--line);border-top:1px solid var(--line);margin-bottom:22px}
+  .mode{
+    height:46px;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+    border-radius:0;background:transparent;color:var(--dim);
+    font-family:var(--mono);font-size:14px;cursor:pointer;
+    transition:background .22s var(--out),color .22s var(--out),transform .26s var(--spring);
+  }
+  .mode:active{transform:scale(.94)}
+  .mode.sel{background:var(--ink);color:var(--paper);animation:pop .38s var(--bounce)}
+
+  /* ── 强度 ── */
+  .levels{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}
+  .lv{
+    height:40px;border:1px solid var(--line);border-radius:0;background:transparent;
+    color:var(--dim);font-family:var(--mono);font-size:11px;cursor:pointer;padding:0;
+    transition:background .24s var(--out),color .24s var(--out),border-color .24s var(--out),
+               transform .26s var(--spring);
+  }
+  .lv:active{transform:scale(.92)}
+  .lv.on{background:var(--fill);color:var(--ink);border-color:var(--line)}
+  .lv.sel{background:var(--ink);color:var(--paper);border-color:var(--ink);animation:pop .4s var(--bounce)}
+
+  /* ── 当前指令 ── */
+  .track{
+    margin-top:12px;min-height:15px;font-family:var(--mono);font-size:10.5px;color:var(--dim);
+    letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+    transition:opacity .25s var(--out);
+  }
+  .track:empty{opacity:0}
+
+  /* ── 停止 ── */
+  .stop{
+    position:sticky;bottom:calc(12px + env(safe-area-inset-bottom));z-index:30;
+    width:100%;height:56px;margin:22px 0 0;
+    border:1px solid var(--line-2);border-radius:0;
+    background:var(--ink);color:var(--paper);
+    font-family:inherit;font-size:14px;font-weight:500;letter-spacing:.4em;text-indent:.4em;
+    cursor:pointer;
+    transition:background .26s var(--out),color .26s var(--out),border-color .26s var(--out),
+               transform .3s var(--spring),opacity .2s;
+  }
+  .stop:active{transform:scale(.978);opacity:.88}
+  .stop.idle{background:transparent;color:var(--dim);border-color:var(--line)}
+  .stop:not(.idle){animation:springIn .44s var(--bounce)}
+
+  /* ── 折叠区 ── */
+  details{border-top:1px solid var(--line)}
+  summary{
+    list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;
+    padding:16px 0;font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;
+    text-transform:uppercase;color:var(--dim);
+    transition:color .25s var(--out);
+  }
+  summary::-webkit-details-marker{display:none}
+  summary::after{
+    content:'+';font-size:14px;font-family:var(--mono);color:var(--ink);letter-spacing:0;
+    display:inline-block;transition:transform .36s var(--bounce);
+  }
+  details[open] summary::after{transform:rotate(45deg)}
+  details[open] summary{color:var(--ink)}
+  .body{padding:0 0 20px;overflow:hidden}
+  .body[data-anim]{transition:height .44s var(--spring),opacity .26s var(--out)}
+  .body[data-anim="closed"]{height:0;opacity:0}
+  .body[data-anim="open"]{opacity:1}
+
+  .field{margin-bottom:14px}
+  .field > label{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--dim);text-transform:uppercase;margin-bottom:6px}
+  .field input,.field select,.field textarea{
+    display:block;width:100%;background:transparent;color:var(--ink);
+    border:0;border-bottom:1px solid var(--line);border-radius:0;
+    padding:7px 0;font-family:var(--mono);font-size:12.5px;outline:none;
+    -webkit-appearance:none;appearance:none;
+  }
+  .field select{background:transparent}
+  .field textarea{
+    border:1px solid var(--line);padding:9px;line-height:1.9;resize:vertical;min-height:66px;
+  }
+  .field input:focus,.field textarea:focus,.field select:focus{border-color:var(--ink)}
+  .note{font-size:11px;color:var(--dim);line-height:1.6;margin-top:7px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+
+  /* ── 日志 ── */
+  #log{
+    height:180px;overflow:auto;border:1px solid var(--line);
+    padding:10px;font-family:var(--mono);font-size:10.5px;line-height:1.85;color:#666;
+    scroll-behavior:smooth;-webkit-overflow-scrolling:touch;
+  }
+  #log .l{white-space:pre-wrap;word-break:break-all;animation:fadeIn .26s var(--out) both}
+  #log .t{color:#b3b3b3}
+  #log .n{color:#b3b3b3}
+  .logbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  .mini{
+    background:transparent;border:1px solid var(--line);border-radius:0;
+    color:var(--dim);padding:4px 10px;font-family:var(--mono);font-size:10px;
+    letter-spacing:.1em;cursor:pointer;
+  }
+  .mini:active{background:var(--fill)}
+
+  /* ── 提示 ── */
+  .banner{display:none;border:1px solid var(--ink);padding:13px 14px;margin-top:18px;font-size:12px;line-height:1.65}
+  .banner.show{display:block}
+  .banner b{font-weight:600}
+  .banner button{
+    display:inline-block;margin-top:10px;background:var(--ink);color:var(--paper);
+    border:1px solid var(--ink);border-radius:0;padding:7px 12px;font-family:inherit;
+    font-size:11.5px;letter-spacing:.08em;cursor:pointer;
+  }
+
+  #toast{
+    position:fixed;left:50%;bottom:calc(80px + env(safe-area-inset-bottom));
+    transform:translate(-50%,10px) scale(.94);opacity:0;pointer-events:none;
+    background:var(--ink);color:var(--paper);border-radius:0;
+    padding:9px 15px;font-family:var(--mono);font-size:11.5px;letter-spacing:.04em;
+    max-width:84vw;text-align:center;z-index:60;
+    transition:opacity .2s var(--out),transform .38s var(--bounce);
+  }
+  #toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
+
+  .end{
+    margin-top:24px;padding-top:14px;border-top:1px solid var(--line);
+    display:flex;justify-content:space-between;gap:12px;
+    font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:#b3b3b3;
+  }
+
+  @media (prefers-color-scheme: dark){
+    #log{color:#9c9c9c}
+    #log .t,#log .n{color:#5f5f5f}
+    .end{color:#4a4a4a}
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *,*::before,*::after{
+      animation-duration:.001ms !important;
+      animation-delay:0ms !important;
+      transition-duration:.001ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="top">
+    <div class="mark">BLE / CTRL</div>
+    <div class="status" id="pill" data-p="idle">未连接</div>
+  </div>
+
+  <h1>遥控台</h1>
+  <p class="lede">网页通过蓝牙直接下发指令，不经服务器。</p>
+
+  <div class="banner" id="banner"></div>
+
+  <!-- 设备 -->
+  <section class="blk">
+    <div class="dev">
+      <div>
+        <div class="dev-name" id="devName">尚未连接</div>
+        <div class="dev-meta" id="devMeta">—</div>
+      </div>
+    </div>
+    <button class="btn" id="btnConn">连接设备</button>
+  </section>
+
+  <!-- 前端 -->
+  <section class="blk">
+    <div class="hd">
+      <div class="ttl">前端 · <b id="frontSub">未启动</b></div>
+      <label class="switch"><input type="checkbox" id="frontSw"><i></i></label>
+    </div>
+    <div class="modes" id="modes"></div>
+    <div class="levels" id="frontLevels"></div>
+    <div class="track" id="frontTrack">—</div>
+  </section>
+
+  <!-- 后端 -->
+  <section class="blk pad">
+    <div class="hd">
+      <div class="ttl">后端 · <b id="backSub">未启动</b></div>
+      <label class="switch"><input type="checkbox" id="backSw"><i></i></label>
+    </div>
+    <div class="levels" id="backLevels"></div>
+    <div class="track" id="backTrack">—</div>
+  </section>
+
+  <button class="stop idle" id="stop">停 止</button>
+
+  <!-- 运行参数 -->
+  <details>
+    <summary>运行参数</summary>
+    <div class="body">
+      <div class="two">
+        <div class="field">
+          <label>重发间隔 ms</label>
+          <input type="number" id="cfgInterval" min="20" max="2000" step="10">
+        </div>
+        <div class="field">
+          <label>无操作自动停 min</label>
+          <input type="number" id="cfgAutoStop" min="0" max="120" step="1">
+        </div>
+      </div>
+      <div class="field">
+        <label>断线重连</label>
+        <select id="cfgReconnect">
+          <option value="1">开启（重连后重发握手包）</option>
+          <option value="0">关闭</option>
+        </select>
+      </div>
+      <p class="note">页面切到后台会自动停止。多数透传设备只发一次不生效，建议保留 100ms 重发。</p>
+    </div>
+  </details>
+
+  <!-- 协议 -->
+  <details>
+    <summary>协议设置</summary>
+    <div class="body">
+      <div class="two">
+        <div class="field">
+          <label>Service</label>
+          <input id="cfgSvc" placeholder="ffe0">
+        </div>
+        <div class="field">
+          <label>Characteristic</label>
+          <input id="cfgChr" placeholder="ffe1">
+        </div>
+      </div>
+      <div class="field">
+        <label>扫描方式</label>
+        <select id="cfgScan">
+          <option value="service">按服务过滤</option>
+          <option value="name">按名称前缀</option>
+          <option value="all">全部设备</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>名称前缀</label>
+        <input id="cfgPrefix" placeholder="留空则不限制">
+      </div>
+      <div class="field">
+        <label>握手包 · 每行一个</label>
+        <textarea id="cfgHand" spellcheck="false"></textarea>
+      </div>
+      <div class="field">
+        <label>前端指令模板</label>
+        <input id="cfgFront" spellcheck="false">
+        <p class="note">占位符 {mode} {level}</p>
+      </div>
+      <div class="field">
+        <label>后端指令模板</label>
+        <input id="cfgBack" spellcheck="false">
+      </div>
+      <div class="field">
+        <label>停止包 · 每行一个</label>
+        <textarea id="cfgStop" spellcheck="false"></textarea>
+      </div>
+      <button class="btn out" id="btnReset">恢复默认协议</button>
+      <p class="note">默认值仅作格式示例。换设备请用 nRF Connect 看特征、用 HCI 日志抓包后替换。</p>
+    </div>
+  </details>
+
+  <!-- 日志 -->
+  <details id="logCard">
+    <summary>指令日志</summary>
+    <div class="body">
+      <div class="logbar">
+        <span class="ttl" id="logMeta">0</span>
+        <button class="mini" id="btnClear">清空</button>
+      </div>
+      <div id="log"></div>
+    </div>
+  </details>
+
+  <div class="end">
+    <span>本地运行</span>
+    <span>仅控制自有设备</span>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ========== 工具 ========== */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const delay = ms => new Promise(r => setTimeout(r, ms));
+const hex = b => Array.from(b).map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(' ');
+const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
+const BUZZ = n => { try { navigator.vibrate && navigator.vibrate(n); } catch (_) {} };
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+/* ========== 配置 ========== */
+const CFG_KEY = 'ble-remote-cfg-v2';
+const DEFAULTS = {
+  svc: 'ffe0',
+  chr: 'ffe1',
+  scan: 'service',
+  prefix: '',
+  handshake: ['55 04 00 00 01 FF AA', '55 04 00 00 00 00 AA', '55 03 00 00 00 00'],
+  frontTpl: '55 09 00 00 {mode} {level} 00',
+  backTpl: '55 03 {level} 00 00 00',
+  stopTpl: ['55 09 00 00 00 00 00', '55 03 00 00 00 00'],
+  interval: 100,
+  autoStopMin: 10,
+  reconnect: true,
+};
+
+let cfg = Object.assign({}, DEFAULTS);
+function loadCfg() {
+  try {
+    const raw = localStorage.getItem(CFG_KEY);
+    if (raw) cfg = Object.assign(cfg, JSON.parse(raw));
+  } catch (_) {}
+}
+function saveCfg() {
+  try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (_) {}
+}
+
+/* ========== 协议解析 ========== */
+function parsePacket(tpl, vars = {}) {
+  if (!tpl || !String(tpl).trim()) return null;
+  const out = [];
+  const toks = String(tpl).trim().split(/[\s,;]+/).filter(Boolean);
+  for (const raw of toks) {
+    const m = raw.match(/^\{(mode|level)\}$/i);
+    if (m) { out.push((vars[m[1].toLowerCase()] || 0) & 0xff); continue; }
+    if (/^0x[0-9a-f]{1,2}$/i.test(raw)) { out.push(parseInt(raw, 16) & 0xff); continue; }
+    if (/^[0-9a-f]{2,}$/i.test(raw) && raw.length % 2 === 0) {
+      for (let i = 0; i < raw.length; i += 2) out.push(parseInt(raw.substr(i, 2), 16));
+      continue;
+    }
+    throw new Error('无法解析字节：' + raw);
+  }
+  return out.length ? new Uint8Array(out) : null;
+}
+function toUuid(s) {
+  const v = String(s || '').trim().toLowerCase().replace(/^0x/, '');
+  if (/^[0-9a-f]{4}$/.test(v)) return `0000${v}-0000-1000-8000-00805f9b34fb`;
+  if (/^[0-9a-f]{8}$/.test(v)) return `0000${v}-0000-1000-8000-00805f9b34fb`;
+  return v;
+}
+
+/* ========== 状态 ========== */
+const S = {
+  phase: 'idle',
+  mode: 1,
+  frontLevel: 3,
+  backLevel: 3,
+  frontOn: false,
+  backOn: false,
+  name: '',
+  demo: false,
+  bridge: !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.toy),
+};
+
+let device = null;
+let charac = null;
+let loop = null;
+let busy = false;
+let fails = 0;
+let current = [];
+let lastSig = '';
+let lastCmdAt = 0;
+let stopTail = null;
+let wakeLock = null;
+
+/* ========== 日志 ========== */
+let logCount = 0;
+function log(kind, msg) {
+  const box = $('#log');
+  const line = document.createElement('div');
+  line.className = 'l';
+  const now = new Date();
+  const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+  line.innerHTML = `<span class="t">${t}</span>  ${escapeHtml(kind)}  ${escapeHtml(msg)}`;
+  box.appendChild(line);
+  logCount++;
+  while (box.children.length > 140) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+  $('#logMeta').textContent = logCount + ' 条';
+  if (!$('#logCard').open && (kind === '▸' || kind === '■' || kind === '!')) $('#logCard').open = true;
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+/* ========== 状态显示 ========== */
+function setPhase(p, txt) {
+  S.phase = p;
+  const map = { idle: '未连接', connecting: '连接中', connected: '已连接', disconnected: '已断开', error: '出错' };
+  const el = $('#pill');
+  el.dataset.p = p;
+  el.textContent = txt || map[p] || p;
+  if (p === 'connected') {
+    const d = document.querySelector('.dev');
+    d.classList.remove('in');
+    void d.offsetWidth;
+    d.classList.add('in');
+  }
+  render();
+}
+
+/* ========== 写入 ========== */
+async function write(bytes) {
+  if (S.demo) { await delay(3); return; }
+  if (S.bridge) return;
+  if (!charac) throw new Error('未连接');
+  const c = charac;
+  if (c.writeValueWithoutResponse) return c.writeValueWithoutResponse(bytes);
+  if (c.writeValueWithResponse) return c.writeValueWithResponse(bytes);
+  return c.writeValue(bytes);
+}
+
+/* ========== 指令 ========== */
+function rebuild() {
+  let pk = [];
+  try {
+    if (S.frontOn) pk.push(parsePacket(cfg.frontTpl, { mode: S.mode, level: S.frontLevel }));
+    if (S.backOn) pk.push(parsePacket(cfg.backTpl, { level: S.backLevel }));
+  } catch (e) {
+    log('!', '模板有误：' + e.message);
+    toast('指令模板有误');
+    S.frontOn = S.backOn = false;
+    pk = [];
+  }
+  setCommand(pk.filter(Boolean));
+}
+
+function setCommand(packets) {
+  const sig = packets.map(p => hex(p)).join('|');
+  if (sig === lastSig) { render(); return; }
+  lastSig = sig;
+  current = packets;
+  lastCmdAt = Date.now();
+  if (packets.length) log('▸', packets.map(p => hex(p)).join('   /   '));
+  else log('·', '指令清空，停止发送');
+  tick();
+  render();
+}
+
+function stopAll(reason) {
+  S.frontOn = false;
+  S.backOn = false;
+  clearTimeout(stopTail);
+  let pk = [];
+  try {
+    pk = cfg.stopTpl.map(t => parsePacket(t)).filter(Boolean);
+  } catch (e) {
+    log('!', '停止包有误：' + e.message);
+  }
+  if (!pk.length) pk = [new Uint8Array([0])];
+  lastSig = 'stop:' + pk.map(p => hex(p)).join('|');
+  current = pk;
+  lastCmdAt = Date.now();
+  log('■', '停止 ' + pk.map(p => hex(p)).join('   /   ') + (reason ? `  (${reason})` : ''));
+  tick();
+  stopTail = setTimeout(() => { current = []; render(); }, 620);
+  if (S.bridge) post({ cmd: 'stop' });
+  releaseWakeLock();
+  render();
+  BUZZ([12, 40, 12]);
+}
+
+/* ========== 循环 ========== */
+async function tick() {
+  if (busy || S.bridge) return;
+  if ((S.frontOn || S.backOn) && cfg.autoStopMin > 0 && Date.now() - lastCmdAt > cfg.autoStopMin * 60000) {
+    stopAll('超时自动停止');
+    return;
+  }
+  if (!current.length || !charac) return;
+  busy = true;
+  try {
+    for (const p of current) await write(p);
+    fails = 0;
+  } catch (e) {
+    fails++;
+    if (fails === 1) log('!', '写入失败：' + (e.message || e));
+    if (fails >= 6) stopAll('连续写入失败');
+  } finally {
+    busy = false;
+  }
+}
+function startLoop() {
+  stopLoop();
+  if (S.bridge) return;
+  loop = setInterval(tick, clamp(Number(cfg.interval) || 100, 20, 2000));
+}
+function stopLoop() { if (loop) { clearInterval(loop); loop = null; } }
+
+/* ========== iOS 桥 ========== */
+function post(msg) {
+  try { S.bridge && window.webkit.messageHandlers.toy.postMessage(msg); } catch (e) { log('!', '桥调用失败：' + e.message); }
+}
+window.__toyEvent = (e) => {
+  const st = e && e.state;
+  if (st === 'scanning') setPhase('connecting', '扫描中');
+  else if (st === 'connected') { setPhase('connected'); log('●', '原生已连接' + (e.name ? '：' + e.name : '')); if (e.name) S.name = e.name; render(); }
+  else if (st === 'off') { S.frontOn = S.backOn = false; setPhase('idle'); render(); }
+  else if (st === 'error') setPhase('error', '连接失败');
+};
+
+/* ========== 连接 ========== */
+async function connect() {
+  if (S.bridge) { post({ cmd: 'on' }); setPhase('connecting', '扫描中'); log('…', '请求原生开始扫描'); return; }
+  if (S.demo) { await fakeConnect(); return; }
+  if (!navigator.bluetooth) {
+    toast('此环境不支持 Web Bluetooth');
+    showBanner();
+    return;
+  }
+  try {
+    setPhase('connecting');
+    log('…', '打开设备选择器');
+    const opts = { optionalServices: [toUuid(cfg.svc)] };
+    if (cfg.scan === 'all') {
+      opts.acceptAllDevices = true;
+    } else if (cfg.scan === 'name' && cfg.prefix.trim()) {
+      opts.filters = [{ namePrefix: cfg.prefix.trim() }];
+    } else {
+      opts.filters = [{ services: [toUuid(cfg.svc)] }];
+    }
+    device = await navigator.bluetooth.requestDevice(opts);
+    device.addEventListener('gattserverdisconnected', onDisconnect);
+    S.name = device.name || '(无名设备)';
+    log('●', '已选择：' + S.name);
+    await openGatt(true);
+  } catch (e) {
+    if (e && (e.name === 'NotFoundError' || /cancel/i.test(e.message || ''))) {
+      setPhase('idle');
+      log('·', '已取消选择');
+    } else {
+      setPhase('error', '连接失败');
+      log('!', (e && e.message) || String(e));
+      toast((e && e.message) || '连接失败');
+    }
+  }
+}
+
+async function openGatt(firstTime) {
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(toUuid(cfg.svc));
+  charac = await svc.getCharacteristic(toUuid(cfg.chr));
+  log('●', '找到特征 ' + (charac.uuid || cfg.chr));
+  await handshake();
+  startLoop();
+  setPhase('connected');
+  render();
+  if (!firstTime) log('↩', '已重连，握手包重发完成');
+}
+
+async function handshake() {
+  for (const line of cfg.handshake) {
+    let p;
+    try { p = parsePacket(line); } catch (e) { log('!', '握手包格式错误：' + line); continue; }
+    if (p) { try { await write(p); } catch (e) {} await delay(40); }
+  }
+  log('●', '握手完成');
+}
+
+async function fakeConnect() {
+  setPhase('connecting');
+  await delay(500);
+  setPhase('connected');
+  S.name = '演示设备';
+  log('●', '演示模式，写操作只记录');
+  render();
+}
+
+async function disconnect() {
+  stopAll('手动断开');
+  stopLoop();
+  if (device && device.gatt && device.gatt.connected) {
+    try { device.gatt.disconnect(); } catch (_) {}
+  }
+  charac = null;
+  setPhase('idle', '未连接');
+  log('·', '已断开');
+}
+
+function onDisconnect() {
+  charac = null;
+  fails = 0;
+  stopLoop();
+  S.frontOn = S.backOn = false;
+  current = [];
+  lastSig = '';
+  log('!', '设备断开');
+  setPhase('disconnected');
+  render();
+  if (cfg.reconnect && device) {
+    let attempt = 0;
+    const tryAgain = async () => {
+      attempt++;
+      if (attempt > 6) { log('!', '重连失败'); setPhase('disconnected', '已断开'); return; }
+      log('…', `重连 ${attempt}/6`);
+      try { await openGatt(false); toast('已自动重连'); }
+      catch (e) { setTimeout(tryAgain, 700 * attempt); }
+    };
+    setTimeout(tryAgain, 500);
+  }
+}
+
+/* ========== 常亮 ========== */
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (_) {}
+}
+function releaseWakeLock() {
+  try { wakeLock && wakeLock.release(); } catch (_) {}
+  wakeLock = null;
+}
+
+/* ========== UI 构建 ========== */
+function buildUi() {
+  const modes = $('#modes');
+  for (let i = 1; i <= 8; i++) {
+    const b = document.createElement('button');
+    b.className = 'mode';
+    b.dataset.m = i;
+    b.textContent = String(i).padStart(2, '0');
+    b.addEventListener('click', () => {
+      S.mode = i;
+      S.frontOn = true;
+      apply();
+      BUZZ(8);
+    });
+    modes.appendChild(b);
+  }
+  ['front', 'back'].forEach(ch => {
+    const box = ch === 'front' ? $('#frontLevels') : $('#backLevels');
+    for (let i = 1; i <= 10; i++) {
+      const b = document.createElement('button');
+      b.className = 'lv';
+      b.dataset.v = i;
+      b.textContent = i;
+      b.addEventListener('click', () => {
+        if (ch === 'front') { S.frontLevel = i; S.frontOn = true; }
+        else { S.backLevel = i; S.backOn = true; }
+        apply();
+        BUZZ(8);
+      });
+      box.appendChild(b);
+    }
+  });
+}
+
+function apply() {
+  rebuild();
+  if (S.bridge) {
+    if (S.frontOn) post({ cmd: 'front', mode: S.mode, level: S.frontLevel });
+    if (S.backOn) post({ cmd: 'back', level: S.backLevel });
+    if (!S.frontOn && !S.backOn) post({ cmd: 'stop' });
+  }
+  if (S.frontOn || S.backOn) requestWakeLock(); else releaseWakeLock();
+  render();
+}
+
+function render() {
+  const connected = S.phase === 'connected';
+  const running = S.frontOn || S.backOn;
+
+  $('#devName').textContent = connected ? (S.name || '未知设备')
+    : (S.phase === 'connecting' ? '正在连接…' : '尚未连接');
+  $('#devMeta').textContent = connected
+    ? (S.demo ? 'DEMO · 不发送真实数据'
+      : `${String(cfg.svc).toUpperCase()} / ${String(cfg.chr).toUpperCase()} · ${cfg.interval}MS`)
+    : '—';
+
+  const btn = $('#btnConn');
+  btn.textContent = connected ? '断开连接' : (S.phase === 'connecting' ? '连接中…' : '连接设备');
+  btn.className = connected ? 'btn out' : 'btn';
+  btn.disabled = S.phase === 'connecting';
+
+  $('#frontSw').checked = S.frontOn;
+  $('#backSw').checked = S.backOn;
+
+  $$('#modes .mode').forEach(b => b.classList.toggle('sel', Number(b.dataset.m) === S.mode));
+
+  $$('#frontLevels .lv').forEach(b => {
+    const v = Number(b.dataset.v);
+    b.classList.toggle('on', v < S.frontLevel);
+    b.classList.toggle('sel', v === S.frontLevel);
+  });
+  $$('#backLevels .lv').forEach(b => {
+    const v = Number(b.dataset.v);
+    b.classList.toggle('on', v < S.backLevel);
+    b.classList.toggle('sel', v === S.backLevel);
+  });
+
+  $('#frontSub').textContent = S.frontOn ? `模式 ${String(S.mode).padStart(2, '0')} · 强度 ${String(S.frontLevel).padStart(2, '0')}` : '未启动';
+  $('#backSub').textContent = S.backOn ? `强度 ${String(S.backLevel).padStart(2, '0')}` : '未启动';
+
+  $('#frontTrack').textContent = S.frontOn ? hex(current[0] || new Uint8Array()) : '';
+  $('#backTrack').textContent = S.backOn ? hex(current[S.frontOn ? 1 : 0] || new Uint8Array()) : '';
+
+  const stop = $('#stop');
+  stop.classList.toggle('idle', !running);
+  stop.textContent = running ? '停 止' : '已 停 止';
+
+  const banner = $('#banner');
+  if (S.demo) {
+    banner.classList.add('show');
+    banner.innerHTML = '演示模式：界面可操作，不会真的连设备。点「连接设备」回到真实连接。';
+  } else if (!navigator.bluetooth && !S.bridge) {
+    showBanner();
+  } else {
+    banner.classList.remove('show');
+  }
+}
+
+function showBanner() {
+  if (S.demo) return;
+  const banner = $('#banner');
+  banner.classList.add('show');
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+  banner.innerHTML = (isIOS
+    ? 'iPhone 的 Safari 没有 Web Bluetooth。要在 iPhone 上用，必须套一层 App 壳（WKWebView + CoreBluetooth），源码在 <b>ios/</b>。'
+    : '当前环境没有可用的 Web Bluetooth：需要安卓 Chrome / Edge，且页面跑在 <b>HTTPS 或 localhost</b>。用 file:// 直接打开不行。')
+    + '<br><button id="btnDemo">先看界面（演示模式）</button>';
+  const b = $('#btnDemo');
+  if (b) b.onclick = () => { S.demo = true; setPhase('idle', '演示模式'); render(); toast('已切换演示模式'); };
+}
+
+/* ========== 表单 ========== */
+function bindCfg() {
+  $('#cfgSvc').value = cfg.svc;
+  $('#cfgChr').value = cfg.chr;
+  $('#cfgScan').value = cfg.scan;
+  $('#cfgPrefix').value = cfg.prefix;
+  $('#cfgHand').value = cfg.handshake.join('\n');
+  $('#cfgFront').value = cfg.frontTpl;
+  $('#cfgBack').value = cfg.backTpl;
+  $('#cfgStop').value = cfg.stopTpl.join('\n');
+  $('#cfgInterval').value = cfg.interval;
+  $('#cfgAutoStop').value = cfg.autoStopMin;
+  $('#cfgReconnect').value = cfg.reconnect ? '1' : '0';
+
+  $('#cfgSvc').oninput = e => { cfg.svc = e.target.value.trim(); saveCfg(); };
+  $('#cfgChr').oninput = e => { cfg.chr = e.target.value.trim(); saveCfg(); };
+  $('#cfgScan').onchange = e => { cfg.scan = e.target.value; saveCfg(); };
+  $('#cfgPrefix').oninput = e => { cfg.prefix = e.target.value; saveCfg(); };
+  $('#cfgHand').oninput = e => { cfg.handshake = e.target.value.split('\n').map(s => s.trim()).filter(Boolean); saveCfg(); };
+  $('#cfgFront').oninput = e => { cfg.frontTpl = e.target.value.trim(); saveCfg(); rebuild(); };
+  $('#cfgBack').oninput = e => { cfg.backTpl = e.target.value.trim(); saveCfg(); rebuild(); };
+  $('#cfgStop').oninput = e => { cfg.stopTpl = e.target.value.split('\n').map(s => s.trim()).filter(Boolean); saveCfg(); };
+  $('#cfgInterval').onchange = e => {
+    cfg.interval = clamp(Number(e.target.value) || 100, 20, 2000);
+    e.target.value = cfg.interval; saveCfg();
+    if (S.phase === 'connected') startLoop();
+    render();
+  };
+  $('#cfgAutoStop').onchange = e => {
+    cfg.autoStopMin = clamp(Number(e.target.value) || 0, 0, 120);
+    e.target.value = cfg.autoStopMin; saveCfg();
+  };
+  $('#cfgReconnect').onchange = e => { cfg.reconnect = e.target.value === '1'; saveCfg(); };
+
+  $('#btnReset').onclick = () => {
+    cfg = Object.assign({}, DEFAULTS);
+    saveCfg();
+    bindCfg();
+    rebuild();
+    toast('已恢复默认');
+  };
+}
+
+/* ========== 折叠动画（iOS 式） ========== */
+function bindAccordion() {
+  $$('details').forEach(d => {
+    const body = d.querySelector('.body');
+    const sum = d.querySelector('summary');
+    if (!body || !sum) return;
+
+    sum.addEventListener('click', e => {
+      e.preventDefault();
+      if (d.dataset.animating) return;
+      d.dataset.animating = '1';
+      const done = () => {
+        body.style.height = '';
+        delete body.dataset.anim;
+        delete d.dataset.animating;
+      };
+
+      if (d.open) {
+        body.style.height = body.scrollHeight + 'px';
+        body.dataset.anim = 'open';
+        void body.offsetHeight;
+        body.dataset.anim = 'closed';
+        body.style.height = '0px';
+        setTimeout(() => { d.open = false; done(); }, 430);
+      } else {
+        d.open = true;
+        body.dataset.anim = 'closed';
+        body.style.height = '0px';
+        void body.offsetHeight;
+        body.dataset.anim = 'open';
+        body.style.height = body.scrollHeight + 'px';
+        setTimeout(done, 430);
+      }
+    });
+  });
+}
+
+/* ========== 事件 ========== */
+function bindUi() {
+  $('#btnConn').onclick = () => {
+    if (S.phase === 'connected') disconnect();
+    else if (S.phase === 'connecting') { /* ignore */ }
+    else { S.demo = false; render(); connect(); }
+  };
+  $('#frontSw').onchange = e => {
+    S.frontOn = e.target.checked;
+    if (S.frontOn && S.frontLevel < 1) S.frontLevel = 3;
+    apply();
+  };
+  $('#backSw').onchange = e => {
+    S.backOn = e.target.checked;
+    if (S.backOn && S.backLevel < 1) S.backLevel = 3;
+    apply();
+  };
+  $('#stop').onclick = () => { stopAll('手动停止'); toast('已停止'); };
+  $('#btnClear').onclick = () => { $('#log').innerHTML = ''; logCount = 0; $('#logMeta').textContent = '0 条'; };
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && (S.frontOn || S.backOn)) stopAll('页面切到后台');
+  });
+  window.addEventListener('pagehide', () => { if (S.frontOn || S.backOn) stopAll('页面关闭'); });
+}
+
+/* ========== 启动 ========== */
+loadCfg();
+buildUi();
+bindCfg();
+bindUi();
+bindAccordion();
+render();
+log('·', '就绪');
+
+if (!navigator.bluetooth && !S.bridge) showBanner();
+if (S.bridge) { log('·', '检测到 iOS 原生桥'); setPhase('idle', '等待原生'); }
+
+})();
+</script>
+</body>
+</html>

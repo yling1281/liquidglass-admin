@@ -1,0 +1,14 @@
+# 构建产物
+build/
+*.ipa
+DerivedData/
+
+# XcodeGen 生成，不进仓库
+*.xcodeproj
+
+# 图标由 scripts/make_icon.py 在 CI 里生成
+Sources/Assets.xcassets/
+
+# 系统杂项
+.DS_Store
+__pycache__/
