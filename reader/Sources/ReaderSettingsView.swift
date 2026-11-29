@@ -12,9 +12,7 @@ struct ReaderSettingsView: View {
     private var s: ReaderSettings { library.settings }
 
     private var appVersion: String {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        return "页 · v\(v)（\(b)） · 全部在本机"
+        "页 · v\(AppVersion.marketing)（\(AppVersion.build)） · 全部在本机"
     }
 
     var body: some View {

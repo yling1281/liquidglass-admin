@@ -28,6 +28,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 版本号写进源码常量：这个包是未签名、靠重签工具安装的，
+      # 重签时能直接改 Info.plist 里的 CFBundleVersion，把 build 调到 999
+      # 就绕过了强制更新。判断依据必须是编译进二进制的常量。
+      - name: Stamp version constant
+        run: |
+          cat > Sources/Version.swift <<SWIFT
+          import Foundation
+
+          // 由打包流程写入，勿手改。判断强制更新只认这里的 build。
+          enum AppVersion {
+              static let marketing = "1.0.${GITHUB_RUN_NUMBER}"
+              static let build = ${GITHUB_RUN_NUMBER}
+          }
+          SWIFT
+          cat Sources/Version.swift
+
       - name: Generate app icon
         run: python3 scripts/make_icon.py
 

@@ -23,13 +23,12 @@ final class UpdateChecker: ObservableObject {
 
     private let endpoint = URL(string: "https://reader.lingyan.cyou/version.json")!
 
-    var currentBuild: Int {
-        Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
-    }
+    /// 只认编译进二进制的常量。
+    /// 不读 Info.plist：全能签这类重签工具能直接把 CFBundleVersion 改成 999，
+    /// 那样永远判不出该更新，强制更新就被绕过去了。
+    var currentBuild: Int { AppVersion.build }
 
-    var currentVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-    }
+    var currentVersion: String { AppVersion.marketing }
 
     func check() {
         var req = URLRequest(url: endpoint)

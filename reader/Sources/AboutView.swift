@@ -14,12 +14,8 @@ struct AboutView: View {
     static let mail = "xiaolinggzs@163.com"
     static let qq = "3113105903"
 
-    private var version: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-    }
-    private var build: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-    }
+    private var version: String { AppVersion.marketing }
+    private var build: String { "\(AppVersion.build)" }
 
     var body: some View {
         ZStack {
