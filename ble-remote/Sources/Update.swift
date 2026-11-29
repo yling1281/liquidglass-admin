@@ -54,7 +54,7 @@ final class UpdateChecker: ObservableObject {
     }
 }
 
-private enum Tone {
+enum Tone {
     static let ink = Color(UIColor { t in
         t.userInterfaceStyle == .dark ? UIColor(white: 0.94, alpha: 1) : UIColor(white: 0.04, alpha: 1)
     })

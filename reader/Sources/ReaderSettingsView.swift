@@ -4,10 +4,17 @@ import UniformTypeIdentifiers
 struct ReaderSettingsView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     @State private var showFontImporter = false
 
     private var s: ReaderSettings { library.settings }
+
+    private var appVersion: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "页 · v\(v)（\(b)） · 全部在本机"
+    }
 
     var body: some View {
         ScrollView {
@@ -90,6 +97,24 @@ struct ReaderSettingsView: View {
                 sectionLabel("预览")
                 preview
                     .padding(.bottom, 30)
+
+                Hairline()
+                    .padding(.bottom, 18)
+
+                sectionLabel("关于")
+                VStack(spacing: 0) {
+                    legalRow("隐私政策", anchor: "privacy")
+                    Hairline()
+                    legalRow("用户协议", anchor: "terms")
+                    Hairline()
+                    legalRow("第三方 SDK 清单", anchor: "sdk")
+                }
+                .padding(.bottom, 12)
+
+                Text(appVersion)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundColor(Ink.faint)
+                    .padding(.bottom, 40)
             }
             .padding(.horizontal, 20)
             .padding(.top, 22)
@@ -176,6 +201,29 @@ struct ReaderSettingsView: View {
             .font(.system(size: 11, weight: .medium))
             .foregroundColor(Ink.dim)
             .padding(.bottom, 10)
+    }
+
+    // MARK: 法务条目
+
+    private func legalRow(_ title: String, anchor: String) -> some View {
+        Button {
+            if let u = URL(string: "https://reader.lingyan.cyou/legal.html#\(anchor)") {
+                openURL(u)
+            }
+        } label: {
+            HStack {
+                Text(title)
+                    .font(.system(size: 13))
+                    .foregroundColor(Ink.black)
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(Ink.faint)
+            }
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func sliderRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, suffix: String) -> some View {

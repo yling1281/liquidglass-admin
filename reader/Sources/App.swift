@@ -4,6 +4,7 @@ import SwiftUI
 struct PageReaderApp: App {
     @StateObject private var library = Library.shared
     @StateObject private var updates = UpdateChecker()
+    @StateObject private var consent = ConsentStore()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -13,14 +14,23 @@ struct PageReaderApp: App {
                 .preferredColorScheme(library.settings.appearance.colorScheme)
                 .onAppear {
                     library.load()
-                    updates.check()
+                    // 没同意条款之前不检查更新，否则更新页会盖在同意页上面
+                    if consent.accepted { updates.check() }
                 }
                 .onOpenURL { url in
                     library.importFiles([url])
                 }
                 .onChange(of: scenePhase) { phase in
-                    // 回到前台再对一次：用户从浏览器装完回来能立刻放行
-                    if phase == .active { updates.check() }
+                    if phase == .active, consent.accepted { updates.check() }
+                }
+                .overlay {
+                    if !consent.accepted {
+                        ConsentGate(
+                            onAccept: { consent.accept() },
+                            onDecline: { quitAfterDecline() }
+                        )
+                        .transition(.opacity)
+                    }
                 }
                 .fullScreenCover(item: $updates.pending) { info in
                     UpdateGate(
