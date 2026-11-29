@@ -368,6 +368,7 @@ struct ReaderTextView: UIViewRepresentable {
             let s = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleSwipe(_:)))
             s.direction = dir
             s.cancelsTouchesInView = false
+            s.delegate = context.coordinator
             tv.addGestureRecognizer(s)
         }
 
@@ -452,7 +453,7 @@ struct ReaderTextView: UIViewRepresentable {
         ])
     }
 
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate {
         weak var textView: UITextView?
         var onTap: () -> Void = {}
         var onEdge: (Int) -> Void = { _ in }
@@ -484,6 +485,12 @@ struct ReaderTextView: UIViewRepresentable {
         }
 
         // MARK: 手势
+
+        /// 滚动模式下系统自己也要处理竖向拖动，横滑要能和它同时识别，
+        /// 否则 pan 一抢，左右滑就永远收不到。
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
 
         @objc func handleTap(_ g: UITapGestureRecognizer) {
             guard let tv = textView, tv.bounds.width > 0, tv.bounds.height > 0 else {
