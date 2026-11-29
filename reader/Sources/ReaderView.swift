@@ -14,6 +14,7 @@ struct ReaderView: View {
     @State private var chrome = true
     @State private var showSettings = false
     @State private var showTOC = false
+    @State private var showMenu = false
     @State private var loaded = false
     @State private var lastSync = Date.distantPast
     @State private var lastPersist = Date.distantPast
@@ -68,6 +69,15 @@ struct ReaderView: View {
             toc
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showMenu) {
+            ReaderMenuView(bookID: bookID) {
+                // 书删掉了，等菜单收回去再把阅读页弹掉
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { dismiss() }
+            }
+            .environmentObject(library)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
     }
 
@@ -124,6 +134,15 @@ struct ReaderView: View {
                 } label: {
                     Text("Aa")
                         .font(.system(size: 14, weight: .medium, design: .serif))
+                        .foregroundColor(background.textColor)
+                        .frame(width: 32, height: 32)
+                }
+
+                Button {
+                    showMenu = true
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundColor(background.textColor)
                         .frame(width: 32, height: 32)
                 }
@@ -467,27 +486,36 @@ struct ReaderTextView: UIViewRepresentable {
         // MARK: 手势
 
         @objc func handleTap(_ g: UITapGestureRecognizer) {
-            if mode.isPaged, let tv = textView, tv.bounds.width > 0 {
-                let x = g.location(in: tv).x
-                let w = tv.bounds.width
-                if x < w * 0.28 {
-                    turn(-1)
-                    return
-                }
-                if x > w * 0.72 {
-                    turn(1)
-                    return
-                }
+            guard let tv = textView, tv.bounds.width > 0, tv.bounds.height > 0 else {
+                onTap()
+                return
+            }
+            let x = g.location(in: tv).x
+            let w = tv.bounds.width
+            if x < w * 0.28 {
+                turn(-1)
+                return
+            }
+            if x > w * 0.72 {
+                turn(1)
+                return
             }
             onTap()
         }
 
         @objc func handleSwipe(_ g: UISwipeGestureRecognizer) {
-            guard mode.isPaged else { return }
             switch g.direction {
-            case .left, .up: turn(1)
-            case .right, .down: turn(-1)
-            default: break
+            case .left:
+                turn(1)
+            case .right:
+                turn(-1)
+            case .up:
+                // 滚动模式下上下滑交给系统自己滚，别抢
+                if mode.isPaged { turn(1) }
+            case .down:
+                if mode.isPaged { turn(-1) }
+            default:
+                break
             }
         }
 
@@ -495,8 +523,13 @@ struct ReaderTextView: UIViewRepresentable {
 
         func turn(_ dir: Int) {
             guard let tv = textView, tv.bounds.height > 0 else { return }
-            let ph = pageHeight(tv)
+            let ph = self.pageHeight(tv)
             let maxY = maxOffset(tv)
+            if maxY <= 0.5 {
+                // 这一章一屏就放得下，左右点直接换章
+                onEdge(dir)
+                return
+            }
             let cur = tv.contentOffset.y
             var target = cur + CGFloat(dir) * ph
             if target < -0.5 {
@@ -514,8 +547,13 @@ struct ReaderTextView: UIViewRepresentable {
             let to = CGPoint(x: 0, y: target)
 
             switch mode {
-            case .instant, .scroll:
+            case .instant:
                 tv.setContentOffset(to, animated: false)
+            case .scroll:
+                // 滚动模式也照翻一屏，只是带缓动，不做整页动画
+                UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseInOut]) {
+                    tv.contentOffset = to
+                }
             case .slide:
                 tv.setContentOffset(to, animated: true)
             case .cover:

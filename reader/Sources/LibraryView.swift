@@ -88,7 +88,8 @@ struct LibraryView: View {
                 }
             }
             .navigationDestination(for: Book.self) { book in
-                BookDetailView(bookID: book.id)
+                // 点书直接进正文，不再经过详情页；其余功能在阅读页右上角「•••」里
+                ReaderView(bookID: book.id)
             }
             .navigationDestination(isPresented: Binding(
                 get: { resumeID != nil },
