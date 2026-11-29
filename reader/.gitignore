@@ -1,0 +1,14 @@
+# XcodeGen / Xcode
+*.xcodeproj
+build/
+DerivedData/
+*.xcuserstate
+
+# 图标由 scripts/make_icon.py 现场生成
+Sources/Assets.xcassets/AppIcon.appiconset/*.png
+
+# 编译产物
+*.ipa
+build.log
+errors.txt
+.DS_Store

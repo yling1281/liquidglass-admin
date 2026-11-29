@@ -1,0 +1,116 @@
+name: PageReader IPA
+
+# 只负责 reader/ 这个工程：编译 → 未签名 IPA → Release。
+# 与仓库里的 Build IPA（LiquidGlassAdmin）、BLE IPA（遥控台）各自独立，互不影响。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'reader/**'
+      - '.github/workflows/reader-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: reader
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-26
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate app icon
+        run: python3 scripts/make_icon.py
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          ls -1
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project PageReader.xcodeproj \
+            -target PageReader \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            MARKETING_VERSION="1.0.${GITHUB_RUN_NUMBER}" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > build.log 2>&1 || { echo "===== BUILD FAILED ====="; grep -E "error:" build.log | head -40; tail -n 120 build.log; exit 1; }
+
+      - name: Package IPA
+        if: success()
+        run: |
+          set -e
+          APP="build/Release-iphoneos/PageReader.app"
+          test -d "$APP" || { echo "没有产物目录"; ls -R build | head -50; exit 1; }
+          test -f "$APP/PageReader" || { echo "可执行文件缺失"; ls -la "$APP"; exit 1; }
+
+          rm -rf Payload *.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/App.app
+          rm -rf Payload/App.app/_CodeSignature
+          rm -f  Payload/App.app/embedded.mobileprovision
+          /usr/bin/zip -qry -X PageReader-unsigned.ipa Payload
+
+          codesign -f -s - --deep Payload/App.app || true
+          /usr/bin/zip -qry -X PageReader-adhoc.ipa Payload
+
+          ls -la *.ipa
+
+      - name: Publish release
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: reader-build-${{ github.run_number }}
+          name: 页 build ${{ github.run_number }}
+          body: |
+            未签名 IPA，用签名工具自签后安装。
+            Build `${{ github.sha }}`
+          files: |
+            reader/PageReader-unsigned.ipa
+            reader/PageReader-adhoc.ipa
+
+      - name: Ensure log exists
+        if: always()
+        run: |
+          [ -s build.log ] || echo "（编译没跑到，错误在上面几步）" > build.log
+
+      - name: Collect errors
+        if: failure()
+        run: |
+          {
+            echo "构建失败。"
+            echo '```'
+            grep -E "error:" build.log 2>/dev/null | head -60 || true
+            echo '```'
+          } > errors.txt
+          cat errors.txt
+          grep -E "error:" build.log 2>/dev/null | head -15 | while IFS= read -r line; do
+            echo "::error::$line"
+          done
+
+      - name: Publish failure log
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: reader-log-${{ github.run_number }}
+          name: 页 构建失败日志 ${{ github.run_number }}
+          prerelease: true
+          body_path: reader/errors.txt
+          files: |
+            reader/errors.txt
+            reader/build.log
