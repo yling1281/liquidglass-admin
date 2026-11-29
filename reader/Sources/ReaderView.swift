@@ -309,7 +309,14 @@ struct ReaderTextView: UIViewRepresentable {
         c.signature = sig
         c.chapterKey = chapterKey
 
-        let keep = newChapter ? 0 : progress
+        // 首次进入要恢复上次的位置；之后换章才归零
+        let keep: Double
+        if !c.primed {
+            keep = progress
+            c.primed = true
+        } else {
+            keep = newChapter ? 0 : progress
+        }
         tv.attributedText = attributed()
         tv.textContainerInset = UIEdgeInsets(
             top: 16,
@@ -344,6 +351,7 @@ struct ReaderTextView: UIViewRepresentable {
         var progress: Binding<Double>?
         var signature = ""
         var chapterKey = -1
+        var primed = false
         var lastSent = -1.0
 
         @objc func handleTap() { onTap() }
