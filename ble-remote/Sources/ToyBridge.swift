@@ -67,14 +67,12 @@ final class BLEManager: NSObject {
     private var lastCmdAt = Date()
     private var idleLimit: TimeInterval = 10 * 60      // 10 分钟无操作自动停
 
-    private var candidates: [CBPeripheral] = []
-    private var seen = Set<UUID>()
-    private var pickWork: DispatchWorkItem?
-    private var autoReconnect = true
+    /// 扫描到的设备（按 signal 排序），交给界面做选择
+    var onDevices: (([(id: UUID, name: String, rssi: Int)]) -> Void)?
 
-    /// 设备名前缀。留空表示“优先选有名字的那个”。
-    /// 建议改成你设备的名字开头，能有效避免连到邻居的同类设备。
-    private let namePrefix = ""
+    private var discovered: [UUID: (peripheral: CBPeripheral, name: String, rssi: Int)] = [:]
+    private var scanTimer: DispatchSourceTimer?
+    private var autoReconnect = true
 
     // MARK: 对外
 
@@ -155,51 +153,73 @@ final class BLEManager: NSObject {
     }
 
     private func beginScan() {
-        candidates.removeAll()
-        seen.removeAll()
+        discovered.removeAll()
         onState?("scanning", nil)
-        onLog?("开始扫描（2.5 秒内收集候选）")
+        onLog?("开始扫描，列出附近所有 BLE 设备")
+        publishDevices()
 
         central?.scanForPeripherals(
             withServices: nil,
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
         )
 
-        pickWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.pickAndConnect() }
-        pickWork = work
-        queue.asyncAfter(deadline: .now() + 2.5, execute: work)
+        scanTimer?.cancel()
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 0.4, repeating: .milliseconds(600), leeway: .milliseconds(120))
+        t.setEventHandler { [weak self] in self?.publishDevices() }
+        t.resume()
+        scanTimer = t
     }
 
-    private func pickAndConnect() {
-        central?.stopScan()
-
-        let named = candidates.filter { !($0.name ?? "").isEmpty }
-        var best: CBPeripheral?
-        if !namePrefix.isEmpty {
-            best = named.first { ($0.name ?? "").hasPrefix(namePrefix) } ?? named.first
-        } else {
-            best = named.first
-        }
-        guard let target = best else {
-            onLog?("没扫到有名字的设备，重试")
-            onState?("error", nil)
-            retryLater()
-            return
-        }
-
-        onLog?("连接 \(target.name ?? "未命名")")
-        peripheral = target
-        target.delegate = self
-        central?.connect(target, options: nil)
+    private func publishDevices() {
+        let list = discovered.values
+            .map { (id: $0.peripheral.identifier, name: $0.name, rssi: $0.rssi) }
+            .sorted { $0.rssi > $1.rssi }
+        onDevices?(list)
     }
 
-    private func retryLater() {
-        guard autoReconnect else { return }
-        queue.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+    /// 列表里的「重新扫描」
+    func rescan() {
+        queue.async { [weak self] in
             guard let self, self.central?.state == .poweredOn else { return }
+            self.central?.stopScan()
             self.beginScan()
         }
+    }
+
+    /// 用户点了某一台
+    func connectTo(id: UUID) {
+        queue.async { [weak self] in
+            guard let self, let item = self.discovered[id] else { return }
+            self.stopScanTimer()
+            self.central?.stopScan()
+            self.onLog?("连接 \(item.name)")
+            self.peripheral = item.peripheral
+            item.peripheral.delegate = self
+            self.central?.connect(item.peripheral, options: nil)
+        }
+    }
+
+    /// 关掉列表时停止扫描
+    func stopScanOnly() {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.stopScanTimer()
+            self.central?.stopScan()
+            if self.peripheral == nil { self.onState?("idle", nil) }
+        }
+    }
+
+    private func stopScanTimer() {
+        scanTimer?.cancel()
+        scanTimer = nil
+    }
+
+    /// 扫描期间名字常常是空的，统一补一个占位
+    private func displayName(_ p: CBPeripheral, adv: [String: Any]) -> String {
+        if let n = adv[CBAdvertisementDataLocalNameKey] as? String, !n.isEmpty { return n }
+        if let n = p.name, !n.isEmpty { return n }
+        return "未命名设备"
     }
 
     private func sendHandshake() {
@@ -258,8 +278,8 @@ extension BLEManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ c: CBCentralManager) {
         switch c.state {
         case .poweredOn:
-            onLog?("蓝牙已就绪")
-            beginScan()
+            onLog?("蓝牙已就绪，等网页发起扫描")
+            onState?("idle", nil)
         case .unauthorized:
             onState?("error", nil)
             onLog?("没有蓝牙权限，检查 Info.plist 的 NSBluetoothAlwaysUsageDescription")
@@ -273,16 +293,14 @@ extension BLEManager: CBCentralManagerDelegate {
 
     func centralManager(_ c: CBCentralManager,
                         didDiscover p: CBPeripheral,
-                        advertisementData: [String: Any],
+                        advertisementData adv: [String: Any],
                         rssi RSSI: NSNumber) {
-        guard !seen.contains(p.identifier) else { return }
-        seen.insert(p.identifier)
-        candidates.append(p)
+        discovered[p.identifier] = (p, displayName(p, adv: adv), RSSI.intValue)
     }
 
     func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
-        onLog?("已连接，找服务")
-        p.discoverServices([Proto.service])
+        onLog?("已连接，枚举服务")
+        p.discoverServices(nil)
     }
 
     func centralManager(_ c: CBCentralManager,
@@ -290,7 +308,7 @@ extension BLEManager: CBCentralManagerDelegate {
                         error: Error?) {
         onLog?("连接失败：\(error?.localizedDescription ?? "未知")")
         onState?("error", nil)
-        retryLater()
+        cleanup()
     }
 
     func centralManager(_ c: CBCentralManager,
@@ -299,7 +317,6 @@ extension BLEManager: CBCentralManagerDelegate {
         onLog?("连接断开")
         cleanup()
         onState?("disconnected", nil)
-        retryLater()
     }
 }
 
@@ -308,27 +325,155 @@ extension BLEManager: CBCentralManagerDelegate {
 extension BLEManager: CBPeripheralDelegate {
 
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
-        guard let svc = p.services?.first(where: { $0.uuid == Proto.service }) else {
-            // FFE0 是很多小设备共用的服务，扫到别人了 —— 断开重扫
-            onLog?("这台设备没有 FFE0，换一个")
+        guard let services = p.services, !services.isEmpty else {
+            onLog?("这台设备没有可用的 GATT 服务")
             central?.cancelPeripheralConnection(p)
             return
         }
-        p.discoverCharacteristics([Proto.characteristic], for: svc)
+        onLog?("服务：" + services.map { $0.uuid.uuidString }.joined(separator: " "))
+
+        if let svc = services.first(where: { $0.uuid == Proto.service }) {
+            p.discoverCharacteristics([Proto.characteristic], for: svc)
+        } else {
+            onLog?("没有 FFE0，枚举全部特征找可写的")
+            for s in services { p.discoverCharacteristics(nil, for: s) }
+        }
     }
 
     func peripheral(_ p: CBPeripheral,
                     didDiscoverCharacteristicsFor s: CBService,
                     error: Error?) {
-        guard let ch = s.characteristics?.first(where: { $0.uuid == Proto.characteristic }) else {
-            onLog?("没找到 FFE1")
-            central?.cancelPeripheralConnection(p)
+        guard writeChar == nil else { return }      // 已经定位到写入点了
+        guard let chars = s.characteristics else { return }
+
+        if let ch = chars.first(where: { $0.uuid == Proto.characteristic }) {
+            finishConnect(p, ch: ch)
             return
         }
+        // 兜底：没有 FFE1 就取第一个可写特征
+        if let ch = chars.first(where: {
+            $0.properties.contains(.writeWithoutResponse) || $0.properties.contains(.write)
+        }) {
+            onLog?("用兜底特征 \(ch.uuid.uuidString)（服务 \(s.uuid.uuidString)）")
+            finishConnect(p, ch: ch)
+        }
+    }
+
+    private func finishConnect(_ p: CBPeripheral, ch: CBCharacteristic) {
         writeChar = ch
         sendHandshake()
         startTimer()
-        onState?("connected", p.name)
+        onLog?("已连上 \(p.name ?? "未命名")，特征 \(ch.uuid.uuidString)")
+        onState?("connected", p.name ?? "未命名设备")
+    }
+}
+
+// MARK: - 设备列表
+
+/// 原生设备列表：扫描到的设备实时刷进来，点一行就连它。
+final class DeviceSheet: UIViewController, UITableViewDataSource, UITableViewDelegate {
+
+    var onPick: ((UUID) -> Void)?
+    var onRescan: (() -> Void)?
+    var onClose: (() -> Void)?
+
+    private let table = UITableView(frame: .zero, style: .plain)
+    private let footer = UILabel()
+    private let rescanBtn = UIButton(type: .system)
+    private var items: [(id: UUID, name: String, rssi: Int)] = []
+    private var picked = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+
+        let title = UILabel()
+        title.text = "选择设备"
+        title.font = .systemFont(ofSize: 20, weight: .semibold)
+        title.translatesAutoresizingMaskIntoConstraints = false
+
+        let sub = UILabel()
+        sub.text = "附近所有 BLE 设备，信号强的在上面"
+        sub.font = .systemFont(ofSize: 12)
+        sub.textColor = .secondaryLabel
+        sub.translatesAutoresizingMaskIntoConstraints = false
+
+        table.dataSource = self
+        table.delegate = self
+        table.rowHeight = 58
+        table.separatorInset = .zero
+        table.translatesAutoresizingMaskIntoConstraints = false
+
+        footer.text = "正在扫描…"
+        footer.font = .systemFont(ofSize: 11)
+        footer.textColor = .tertiaryLabel
+        footer.textAlignment = .center
+        footer.translatesAutoresizingMaskIntoConstraints = false
+
+        rescanBtn.setTitle("重新扫描", for: .normal)
+        rescanBtn.titleLabel?.font = .systemFont(ofSize: 14, weight: .medium)
+        rescanBtn.addTarget(self, action: #selector(tapRescan), for: .touchUpInside)
+        rescanBtn.translatesAutoresizingMaskIntoConstraints = false
+
+        [title, sub, table, footer, rescanBtn].forEach { view.addSubview($0) }
+
+        NSLayoutConstraint.activate([
+            title.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 22),
+            title.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            sub.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
+            sub.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+
+            table.topAnchor.constraint(equalTo: sub.bottomAnchor, constant: 16),
+            table.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            table.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            table.bottomAnchor.constraint(equalTo: footer.topAnchor, constant: -10),
+
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            footer.bottomAnchor.constraint(equalTo: rescanBtn.topAnchor, constant: -10),
+
+            rescanBtn.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            rescanBtn.heightAnchor.constraint(equalToConstant: 34),
+            rescanBtn.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -18),
+        ])
+    }
+
+    func update(_ list: [(id: UUID, name: String, rssi: Int)]) {
+        items = list
+        footer.text = list.isEmpty
+            ? "还没扫到设备 —— 确认它开着、就在附近"
+            : "\(list.count) 台 · 扫描中…"
+        table.reloadData()
+    }
+
+    @objc private func tapRescan() { onRescan?() }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        items.count
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let item = items[indexPath.row]
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        cell.textLabel?.text = item.name
+        cell.textLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+        cell.detailTextLabel?.text = "\(item.rssi) dBm · \(item.id.uuidString.prefix(8))"
+        cell.detailTextLabel?.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        cell.detailTextLabel?.textColor = .secondaryLabel
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        tableView.deselectRow(at: indexPath, animated: true)
+        let id = items[indexPath.row].id
+        picked = true
+        dismiss(animated: true) { [weak self] in self?.onPick?(id) }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if !picked { onClose?() }
     }
 }
 
@@ -338,6 +483,7 @@ final class ToyViewController: UIViewController, WKScriptMessageHandler {
 
     private var web: WKWebView!
     private let ble = BLEManager()
+    private var sheet: DeviceSheet?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -376,9 +522,42 @@ final class ToyViewController: UIViewController, WKScriptMessageHandler {
 
         ble.onState = { [weak self] state, name in
             self?.sendEvent(state: state, name: name)
+            if state == "connected" { self?.closeSheet() }
+        }
+        ble.onDevices = { [weak self] list in
+            DispatchQueue.main.async { self?.sheet?.update(list) }
         }
         ble.onLog = { line in
             print("[BLE] \(line)")
+        }
+    }
+
+    // MARK: 设备列表
+
+    private func showSheet() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.sheet == nil else { return }
+            let s = DeviceSheet()
+            s.onPick = { [weak self] id in self?.ble.connectTo(id: id) }
+            s.onRescan = { [weak self] in self?.ble.rescan() }
+            s.onClose = { [weak self] in
+                self?.ble.stopScanOnly()
+                self?.sheet = nil
+            }
+            if let pc = s.sheetPresentationController {
+                pc.detents = [.medium(), .large()]
+                pc.prefersGrabberVisible = true
+                pc.preferredCornerRadius = 16
+            }
+            self.sheet = s
+            self.present(s, animated: true)
+        }
+    }
+
+    private func closeSheet() {
+        DispatchQueue.main.async { [weak self] in
+            self?.sheet?.dismiss(animated: true)
+            self?.sheet = nil
         }
     }
 
@@ -396,6 +575,7 @@ final class ToyViewController: UIViewController, WKScriptMessageHandler {
         switch cmd {
         case "on":
             ble.start()
+            showSheet()
         case "front":
             ble.front(mode: body["mode"] as? Int ?? 1,
                       level: body["level"] as? Int ?? 3)
