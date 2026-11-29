@@ -177,6 +177,17 @@ enum ReaderBackground: String, CaseIterable, Identifiable {
         }
     }
 
+    var secondaryColor: Color {
+        switch self {
+        case .auto:
+            return Ink.dyn("#8A8A87", "#8C8C8C")
+        case .paper, .mist, .fog:
+            return Color(hex: "#8A8A87")
+        case .slate, .ink:
+            return Color(hex: "#8C8C8C")
+        }
+    }
+
     var uiColor: UIColor {
         switch self {
         case .auto:
