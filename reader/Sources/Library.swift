@@ -8,7 +8,9 @@ final class Library: ObservableObject {
 
     @Published var books: [Book] = []
     @Published var customFamilies: [String] = []
-    @Published var errorMessage: String?
+    /// 导入结果：一句话给界面看。成功会自动消失，失败留着等用户关掉。
+    @Published var notice: String?
+    @Published var noticeIsError = false
     @Published var busy = false
 
     @Published var settings = ReaderSettings() {
@@ -74,32 +76,52 @@ final class Library: ObservableObject {
         busy = true
         defer { busy = false }
         var added = 0
+        var books = 0
+        var fonts = 0
         var failures: [String] = []
 
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            // 选择器 asCopy 出来的临时副本，处理完就删，别一直占着
+            defer { cleanupCopy(url) }
+
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                failures.append("\(url.lastPathComponent)：是个文件夹，选单个文件")
+                continue
+            }
 
             let ext = url.pathExtension.lowercased()
             if FontLibrary.fontExtensions.contains(ext) {
                 do {
                     let family = try FontLibrary.importFont(from: url)
                     if !customFamilies.contains(family) { customFamilies.append(family) }
-                    save()
+                    added += 1
+                    fonts += 1
                 } catch {
-                    failures.append("\(url.lastPathComponent)：字体读不进来")
+                    failures.append("\(url.lastPathComponent)：字体读不进来，换个 ttf / otf 试试")
                 }
                 continue
             }
 
             do {
                 let data = try Data(contentsOf: url)
+                guard !data.isEmpty else {
+                    failures.append("\(url.lastPathComponent)：是个空文件")
+                    continue
+                }
                 let guess = TitleGuess.from(fileName: url.lastPathComponent)
                 var book: Book
-                var text: String
+                let text: String
 
                 if ext == "epub" {
                     let res = try EpubImporter.parse(data: data)
+                    let trimmed = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty else {
+                        failures.append("\(url.lastPathComponent)：EPUB 里没读到正文（可能是纯图片版或带加密）")
+                        continue
+                    }
                     text = res.text
                     book = BookFactory.make(
                         title: res.title.isEmpty ? guess.title : res.title,
@@ -119,11 +141,18 @@ final class Library: ObservableObject {
                         if chapters.count >= 2 { book.chapters = chapters }
                     }
                 } else {
-                    text = TextDecode.string(from: data)
-                    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                        failures.append("\(url.lastPathComponent)：没有可读文字")
+                    // 扩展名不认识也照读 —— 很多 TXT 存成 .text / .dat / 干脆没后缀
+                    let decoded = TextDecode.string(from: data)
+                    guard !decoded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        failures.append("\(url.lastPathComponent)：没有可读文字，可能不是文本文件")
                         continue
                     }
+                    let ctrl = decoded.unicodeScalars.prefix(4000).filter { $0.value == 0 || $0.value < 9 }.count
+                    guard ctrl <= 8 else {
+                        failures.append("\(url.lastPathComponent)：读出来是乱码，多半不是 TXT / MD")
+                        continue
+                    }
+                    text = decoded
                     book = BookFactory.make(
                         title: guess.title,
                         author: guess.author,
@@ -134,21 +163,49 @@ final class Library: ObservableObject {
 
                 store(book, text: text)
                 added += 1
+                books += 1
             } catch {
-                failures.append("\(url.lastPathComponent)：格式不支持或文件损坏")
+                failures.append("\(url.lastPathComponent)：打不开，文件可能损坏或格式不支持")
             }
         }
 
         if added > 0 { save() }
-        if !failures.isEmpty { errorMessage = failures.joined(separator: "\n") }
+        report(books: books, fonts: fonts, failures: failures)
         return added
     }
 
     private func store(_ book: Book, text: String) {
+        // 首次导入时 Books 目录可能还没建好（onOpenURL 会在 load() 之前到）
+        try? FileManager.default.createDirectory(at: Library.booksDir, withIntermediateDirectories: true)
         let url = Library.booksDir.appendingPathComponent(book.fileName)
         try? text.write(to: url, atomically: true, encoding: .utf8)
         cache[book.id] = text
         books.insert(book, at: 0)
+    }
+
+    // MARK: 导入收尾
+
+    /// 选择器 asCopy 出来的临时副本，处理完就删
+    private func cleanupCopy(_ url: URL) {
+        guard url.path.hasPrefix(NSTemporaryDirectory()) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    private func report(books: Int, fonts: Int, failures: [String]) {
+        var parts: [String] = []
+        if books > 0 { parts.append("\(books) 本书") }
+        if fonts > 0 { parts.append("\(fonts) 个字体") }
+
+        if failures.isEmpty {
+            noticeIsError = false
+            notice = parts.isEmpty ? nil : ("已导入 " + parts.joined(separator: "、"))
+        } else {
+            noticeIsError = true
+            let head = parts.isEmpty
+                ? "这 \(failures.count) 个文件没进来："
+                : ("已导入 " + parts.joined(separator: "、") + "，另外 \(failures.count) 个没进来：")
+            notice = ([head] + failures).joined(separator: "\n")
+        }
     }
 
     // MARK: 读正文

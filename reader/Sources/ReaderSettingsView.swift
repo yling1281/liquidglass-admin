@@ -59,7 +59,16 @@ struct ReaderSettingsView: View {
                     )
                 }
                 .buttonStyle(PressableStyle())
-                .padding(.bottom, 22)
+                .padding(.bottom, library.notice == nil ? 22 : 10)
+
+                if let notice = library.notice {
+                    Text(notice)
+                        .font(.system(size: 11))
+                        .foregroundColor(library.noticeIsError ? Ink.black : Ink.dim)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 22)
+                }
 
                 sliderRow("字号", value: $library.settings.fontSize, range: 14...30, step: 1, suffix: "pt")
                 sliderRow("行距", value: $library.settings.lineHeight, range: 1.2...2.4, step: 0.05, suffix: "×")
@@ -86,23 +95,15 @@ struct ReaderSettingsView: View {
             .padding(.top, 22)
         }
         .background(Ink.paper.ignoresSafeArea())
-        .fileImporter(
-            isPresented: $showFontImporter,
-            allowedContentTypes: fontTypes,
-            allowsMultipleSelection: true
-        ) { result in
-            if case .success(let urls) = result {
+        .sheet(isPresented: $showFontImporter) {
+            ImportSheet(types: ImportKind.font.types) { urls in
                 library.importFiles(urls)
+                // 新字体进来就顺手选上，省得再点一次
+                if !library.noticeIsError, let fam = library.customFamilies.last {
+                    library.settings.fontKey = "family:\(fam)"
+                }
             }
         }
-    }
-
-    private var fontTypes: [UTType] {
-        var t: [UTType] = []
-        for ext in ["ttf", "otf", "ttc"] {
-            if let u = UTType(filenameExtension: ext) { t.append(u) }
-        }
-        return t.isEmpty ? [.data] : t
     }
 
     // MARK: 背景色块

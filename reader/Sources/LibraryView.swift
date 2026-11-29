@@ -1,13 +1,18 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @EnvironmentObject private var library: Library
 
-    @State private var showBookImporter = false
-    @State private var showSettings = false
+    /// 一个 sheet 承载两种页面。分开挂两个 .sheet 在同层视图上，
+    /// 老系统上只会剩下最后一个生效——这也是「点了没反应」的经典来源之一。
+    private enum Route: Int, Identifiable {
+        case importer
+        case settings
+        var id: Int { rawValue }
+    }
+
+    @State private var route: Route?
     @State private var activeTag: String?
-    @State private var alertText: String?
 
     private var columns: [GridItem] {
         [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
@@ -21,6 +26,10 @@ struct LibraryView: View {
                         .padding(.horizontal, 20)
                         .padding(.top, 8)
                         .padding(.bottom, 18)
+
+                    if library.notice != nil {
+                        noticeBar
+                    }
 
                     if !library.allTags.isEmpty {
                         tagBar
@@ -53,7 +62,7 @@ struct LibraryView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
-                        showSettings = true
+                        route = .settings
                     } label: {
                         Image(systemName: "textformat.size")
                             .font(.system(size: 15, weight: .medium))
@@ -62,7 +71,7 @@ struct LibraryView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
-                        showBookImporter = true
+                        route = .importer
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 16, weight: .medium))
@@ -74,46 +83,70 @@ struct LibraryView: View {
                 BookDetailView(bookID: book.id)
             }
         }
-        .fileImporter(
-            isPresented: $showBookImporter,
-            allowedContentTypes: importTypes,
-            allowsMultipleSelection: true
-        ) { result in
-            switch result {
-            case .success(let urls):
-                let n = library.importFiles(urls)
-                if n == 0 && library.errorMessage == nil {
-                    alertText = "没有导入成功，检查一下文件格式。"
+        .sheet(item: $route) { r in
+            switch r {
+            case .importer:
+                ImportSheet(types: ImportKind.book.types) { urls in
+                    library.importFiles(urls)
                 }
-            case .failure(let e):
-                alertText = e.localizedDescription
+            case .settings:
+                ReaderSettingsView()
+                    .environmentObject(library)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
             }
         }
-        .sheet(isPresented: $showSettings) {
-            ReaderSettingsView()
-                .environmentObject(library)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-        }
-        .alert("提示", isPresented: Binding(
-            get: { alertText != nil || library.errorMessage != nil },
-            set: { if !$0 { alertText = nil; library.errorMessage = nil } }
-        )) {
-            Button("好", role: .cancel) {
-                alertText = nil
-                library.errorMessage = nil
-            }
-        } message: {
-            Text(alertText ?? library.errorMessage ?? "")
+        // 成功提示 3 秒后自己走；失败的那条留着，等用户自己关
+        .task(id: library.notice) {
+            guard library.notice != nil, !library.noticeIsError else { return }
+            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            if !library.noticeIsError { library.notice = nil }
         }
     }
 
-    private var importTypes: [UTType] {
-        var types: [UTType] = [.plainText, .text]
-        for ext in ["epub", "md", "markdown", "ttf", "otf", "ttc"] {
-            if let t = UTType(filenameExtension: ext) { types.append(t) }
+    // MARK: 结果提示
+
+    private var noticeBar: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: library.noticeIsError ? "exclamationmark" : "checkmark")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(library.noticeIsError ? Ink.black : Ink.paper)
+                .frame(width: 18, height: 18)
+                .background(
+                    Circle().fill(library.noticeIsError ? Ink.fill : Ink.black)
+                )
+                .overlay(
+                    Circle().stroke(library.noticeIsError ? Ink.lineStrong : Color.clear, lineWidth: 1)
+                )
+
+            Text(library.notice ?? "")
+                .font(.system(size: 12))
+                .foregroundColor(Ink.black)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+
+            Button {
+                library.notice = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(Ink.faint)
+                    .padding(.top, 3)
+            }
+            .buttonStyle(.plain)
         }
-        return types
+        .padding(13)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Ink.surface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(library.noticeIsError ? Ink.lineStrong : Ink.line, lineWidth: 1)
+        )
+        .padding(.horizontal, 20)
+        .padding(.bottom, 18)
     }
 
     // MARK: 头部
@@ -158,15 +191,18 @@ struct LibraryView: View {
             Text("书架上还空着。")
                 .font(.system(size: 22, weight: .medium, design: .serif))
                 .foregroundColor(Ink.black)
-            Text("导入 TXT、Markdown 或 EPUB。中文 TXT 会自动识别 GBK 编码，导入后自动分章。字体文件（ttf/otf）也走同一个入口。")
+            Text("导入 TXT、Markdown 或 EPUB。中文 TXT 会自动识别 GBK 编码，导入后自动分章。字体文件（ttf / otf）走设置页那个入口。")
                 .font(.system(size: 13))
                 .foregroundColor(Ink.dim)
                 .lineSpacing(5)
+            Text("也可以直接在「文件」App 里把书拖进「页」的文件夹。")
+                .font(.system(size: 11.5))
+                .foregroundColor(Ink.faint)
             Button {
-                showBookImporter = true
+                route = .importer
             } label: {
                 HStack(spacing: 6) {
-                    Text("导入文件")
+                    Text("选择文件")
                         .font(.system(size: 13, weight: .medium))
                     Image(systemName: "arrow.down")
                         .font(.system(size: 11, weight: .semibold))
