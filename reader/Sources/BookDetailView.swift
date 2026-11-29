@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct BookDetailView: View {
     let bookID: UUID
@@ -10,6 +11,7 @@ struct BookDetailView: View {
     @State private var goReader = false
     @State private var pendingChapter: Int?
     @State private var confirmDelete = false
+    @State private var showCoverPicker = false
 
     private var book: Book? { library.book(id: bookID) }
 
@@ -28,6 +30,18 @@ struct BookDetailView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
+                    Button {
+                        showCoverPicker = true
+                    } label: {
+                        Label("换封面", systemImage: "photo")
+                    }
+                    if book?.coverName != nil {
+                        Button(role: .destructive) {
+                            library.removeCover(for: bookID)
+                        } label: {
+                            Label("恢复默认封面", systemImage: "arrow.uturn.backward")
+                        }
+                    }
                     Button(role: .destructive) {
                         confirmDelete = true
                     } label: {
@@ -48,6 +62,13 @@ struct BookDetailView: View {
                 }
             }
             Button("取消", role: .cancel) {}
+        }
+        .sheet(isPresented: $showCoverPicker) {
+            CoverPickerSheet { image in
+                if let image = image {
+                    library.setCover(image, for: bookID)
+                }
+            }
         }
         .navigationDestination(isPresented: $goReader) {
             ReaderView(bookID: bookID, startChapter: pendingChapter)
@@ -95,45 +116,33 @@ struct BookDetailView: View {
     // MARK: 封面
 
     private func cover(_ book: Book) -> some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Ink.surface)
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Ink.line, lineWidth: 1)
-
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Eyebrow(text: book.format.label)
-                    Spacer()
-                    Eyebrow(text: "\(book.chapters.count) CHAPTERS")
+        Button {
+            showCoverPicker = true
+        } label: {
+            BookCoverArt(
+                book: book,
+                image: library.coverImage(book),
+                cornerRadius: 16,
+                titleSize: 26
+            )
+            .frame(height: 280)
+            .overlay(alignment: .bottomTrailing) {
+                HStack(spacing: 5) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(book.coverName == nil ? "换封面" : "换一张")
+                        .font(.system(size: 10))
                 }
-                Spacer(minLength: 18)
-                Hairline()
-                    .padding(.bottom, 14)
-                Text(book.title)
-                    .font(.system(size: 26, weight: .medium, design: .serif))
-                    .foregroundColor(Ink.black)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !book.author.isEmpty {
-                    Text(book.author)
-                        .font(.system(size: 12))
-                        .foregroundColor(Ink.dim)
-                        .padding(.top, 8)
-                }
-                Spacer(minLength: 18)
-                // 阅读进度细条
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Rectangle().fill(Ink.line).frame(height: 1)
-                        Rectangle().fill(Ink.black)
-                            .frame(width: max(2, geo.size.width * book.progress), height: 1)
-                    }
-                }
-                .frame(height: 1)
+                .foregroundColor(book.coverName == nil ? Ink.dim : Color.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule().fill(book.coverName == nil ? Ink.fill : Color.black.opacity(0.45))
+                )
+                .padding(12)
             }
-            .padding(18)
         }
-        .frame(height: 280)
+        .buttonStyle(PressableStyle())
     }
 
     // MARK: 元信息

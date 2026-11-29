@@ -14,6 +14,8 @@ struct ReaderView: View {
     @State private var chrome = true
     @State private var showSettings = false
     @State private var showTOC = false
+    @State private var loaded = false
+    @State private var lastSync = Date.distantPast
 
     private var book: Book? { library.book(id: bookID) }
     private var settings: ReaderSettings { library.settings }
@@ -30,6 +32,9 @@ struct ReaderView: View {
                 progress: $progress,
                 onTap: {
                     withAnimation(.easeOut(duration: 0.18)) { chrome.toggle() }
+                },
+                onEdge: { dir in
+                    go(dir)
                 }
             )
             .ignoresSafeArea(.container, edges: .bottom)
@@ -38,11 +43,23 @@ struct ReaderView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .onAppear(perform: bootstrap)
-        .onDisappear(perform: persist)
+        .onDisappear {
+            persist()
+            LiveReading.shared.end()
+        }
+        .onChange(of: chapterBody) { _ in
+            loaded = true
+        }
+        .onChange(of: chapterIndex) { _ in
+            syncActivity(force: true)
+        }
+        .onChange(of: progress) { _ in
+            syncActivity()
+        }
         .sheet(isPresented: $showSettings) {
             ReaderSettingsView()
                 .environmentObject(library)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showTOC) {
@@ -133,9 +150,17 @@ struct ReaderView: View {
 
                 Spacer()
 
-                Text("\(chapterIndex + 1) / \(max(chapterCount, 1))")
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .foregroundColor(background.secondaryColor)
+                HStack(spacing: 8) {
+                    Text("\(chapterIndex + 1) / \(max(chapterCount, 1))")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundColor(background.secondaryColor)
+                    Text("·")
+                        .font(.system(size: 10))
+                        .foregroundColor(background.secondaryColor.opacity(0.6))
+                    Text("\(Int(overallProgress * 100))%")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundColor(background.secondaryColor)
+                }
 
                 Spacer()
 
@@ -160,6 +185,12 @@ struct ReaderView: View {
     }
 
     private var chapterCount: Int { book?.chapters.count ?? 0 }
+
+    private var overallProgress: Double {
+        guard chapterCount > 0 else { return 0 }
+        let done = Double(chapterIndex) + min(max(progress, 0), 1)
+        return min(max(done / Double(chapterCount), 0), 1)
+    }
 
     private func canGo(_ d: Int) -> Bool {
         let t = chapterIndex + d
@@ -222,13 +253,31 @@ struct ReaderView: View {
     private func bootstrap() {
         guard let b = book else { return }
         if let s = startChapter {
-            chapterIndex = s
+            chapterIndex = min(max(s, 0), max(b.chapters.count - 1, 0))
             progress = 0
         } else {
-            chapterIndex = b.chapterIndex
+            chapterIndex = min(max(b.chapterIndex, 0), max(b.chapters.count - 1, 0))
             progress = b.chapterProgress
         }
+        library.markOpened(bookID)
         loadChapter()
+        syncActivity(force: true)
+    }
+
+    /// 灵动岛 / 锁屏卡片。进度这类高频变化做 1.5 秒节流，翻章立刻推。
+    private func syncActivity(force: Bool = false) {
+        guard let b = book, !chapterBody.isEmpty else { return }
+        let now = Date()
+        if !force, now.timeIntervalSince(lastSync) < 1.5 { return }
+        lastSync = now
+        LiveReading.shared.show(
+            bookID: bookID,
+            title: b.title,
+            chapter: chapterTitle,
+            progress: overallProgress,
+            chapterIndex: chapterIndex + 1,
+            chapterCount: chapterCount
+        )
     }
 
     private func loadChapter() {
@@ -257,11 +306,12 @@ struct ReaderView: View {
     }
 
     private func persist() {
+        guard loaded || !chapterBody.isEmpty else { return }
         library.saveProgress(bookID: bookID, chapterIndex: chapterIndex, chapterProgress: progress)
     }
 }
 
-// MARK: - 正文（UITextView 承载，排版控制更细）
+// MARK: - 正文（UITextView 承载，排版与翻页都自己控）
 
 struct ReaderTextView: UIViewRepresentable {
     var text: String
@@ -269,6 +319,7 @@ struct ReaderTextView: UIViewRepresentable {
     var chapterKey: Int
     @Binding var progress: Double
     var onTap: () -> Void
+    var onEdge: (Int) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -280,9 +331,18 @@ struct ReaderTextView: UIViewRepresentable {
         tv.showsVerticalScrollIndicator = false
         tv.textContainer.lineFragmentPadding = 0
         tv.delegate = context.coordinator
-        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         tap.cancelsTouchesInView = false
         tv.addGestureRecognizer(tap)
+
+        for dir: UISwipeGestureRecognizer.Direction in [.left, .right, .up, .down] {
+            let s = UISwipeGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleSwipe(_:)))
+            s.direction = dir
+            s.cancelsTouchesInView = false
+            tv.addGestureRecognizer(s)
+        }
+
         context.coordinator.textView = tv
         return tv
     }
@@ -290,8 +350,11 @@ struct ReaderTextView: UIViewRepresentable {
     func updateUIView(_ tv: UITextView, context: Context) {
         let c = context.coordinator
         c.onTap = onTap
+        c.onEdge = onEdge
         c.progress = $progress
 
+        // 正文本身也必须进签名：首章（chapterKey 一直是 0）若只比章节号，
+        // 正文从空串变成真正内容时这里会被 guard 挡掉，页面就一直是白的。
         let sig = [
             settings.fontKey,
             String(settings.fontSize),
@@ -300,7 +363,9 @@ struct ReaderTextView: UIViewRepresentable {
             String(settings.margin),
             String(settings.indent),
             settings.backgroundKey,
-            String(chapterKey)
+            settings.readingMode.rawValue,
+            String(chapterKey),
+            String(text.count)
         ].joined(separator: "|")
 
         guard c.signature != sig else { return }
@@ -308,6 +373,7 @@ struct ReaderTextView: UIViewRepresentable {
         let newChapter = c.chapterKey != chapterKey
         c.signature = sig
         c.chapterKey = chapterKey
+        c.mode = settings.readingMode
 
         // 首次进入要恢复上次的位置；之后换章才归零
         let keep: Double
@@ -317,17 +383,30 @@ struct ReaderTextView: UIViewRepresentable {
         } else {
             keep = newChapter ? 0 : progress
         }
+
+        tv.isScrollEnabled = !settings.readingMode.isPaged
         tv.attributedText = attributed()
+        let paged = settings.readingMode.isPaged
         tv.textContainerInset = UIEdgeInsets(
-            top: 16,
+            top: 18,
             left: CGFloat(settings.margin),
-            bottom: 90,
+            bottom: paged ? 26 : 90,
             right: CGFloat(settings.margin)
         )
         tv.layoutIfNeeded()
-        let maxY = max(0, tv.contentSize.height - tv.bounds.height)
-        tv.setContentOffset(CGPoint(x: 0, y: CGFloat(keep) * maxY), animated: false)
-        c.lastSent = keep
+
+        let bounded = min(max(keep, 0), 1)
+        if paged, tv.bounds.height > 60 {
+            let ph = c.pageHeight(tv)
+            let maxY = c.maxOffset(tv)
+            let pages = max(1, Int(ceil(maxY / ph + 0.0001)))
+            let page = min(Int((bounded * Double(pages)).rounded()), pages - 1)
+            tv.setContentOffset(CGPoint(x: 0, y: CGFloat(page) * ph), animated: false)
+        } else if !paged {
+            let maxY = max(0, tv.contentSize.height - tv.bounds.height)
+            tv.setContentOffset(CGPoint(x: 0, y: CGFloat(bounded) * maxY), animated: false)
+        }
+        c.lastSent = bounded
     }
 
     private func attributed() -> NSAttributedString {
@@ -348,13 +427,129 @@ struct ReaderTextView: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         weak var textView: UITextView?
         var onTap: () -> Void = {}
+        var onEdge: (Int) -> Void = { _ in }
         var progress: Binding<Double>?
         var signature = ""
         var chapterKey = -1
         var primed = false
         var lastSent = -1.0
+        var mode: ReadingMode = .scroll
+        var animating = false
 
-        @objc func handleTap() { onTap() }
+        // MARK: 分页几何
+
+        func pageHeight(_ tv: UITextView) -> CGFloat {
+            max(1, tv.bounds.height - tv.textContainerInset.top - tv.textContainerInset.bottom)
+        }
+
+        func maxOffset(_ tv: UITextView) -> CGFloat {
+            max(0, tv.contentSize.height - tv.bounds.height)
+        }
+
+        /// 当前页码与总页数（1 起）
+        func pageInfo(_ tv: UITextView) -> (page: Int, total: Int) {
+            let ph = pageHeight(tv)
+            let maxY = maxOffset(tv)
+            let total = max(1, Int(ceil(maxY / ph + 0.0001)) + 1)
+            let page = min(total, Int((tv.contentOffset.y / ph).rounded()) + 1)
+            return (page, total)
+        }
+
+        // MARK: 手势
+
+        @objc func handleTap(_ g: UITapGestureRecognizer) {
+            if mode.isPaged, let tv = textView, tv.bounds.width > 0 {
+                let x = g.location(in: tv).x
+                let w = tv.bounds.width
+                if x < w * 0.28 {
+                    turn(-1)
+                    return
+                }
+                if x > w * 0.72 {
+                    turn(1)
+                    return
+                }
+            }
+            onTap()
+        }
+
+        @objc func handleSwipe(_ g: UISwipeGestureRecognizer) {
+            guard mode.isPaged else { return }
+            switch g.direction {
+            case .left, .up: turn(1)
+            case .right, .down: turn(-1)
+            default: break
+            }
+        }
+
+        // MARK: 翻页
+
+        func turn(_ dir: Int) {
+            guard let tv = textView, tv.bounds.height > 0 else { return }
+            let ph = pageHeight(tv)
+            let maxY = maxOffset(tv)
+            let cur = tv.contentOffset.y
+            var target = cur + CGFloat(dir) * ph
+            if target < -0.5 {
+                onEdge(dir)
+                return
+            }
+            if target > maxY + 0.5 {
+                if cur >= maxY - 1 {
+                    onEdge(dir)
+                    return
+                }
+                target = maxY
+            }
+            guard abs(target - cur) > 0.5 else { return }
+            let to = CGPoint(x: 0, y: target)
+
+            switch mode {
+            case .instant, .scroll:
+                tv.setContentOffset(to, animated: false)
+            case .slide:
+                tv.setContentOffset(to, animated: true)
+            case .cover:
+                coverTransition(tv, to: to, dir: dir)
+            }
+        }
+
+        /// 覆盖：把旧页截图留在原地，新页从行进方向滑上来盖住它，结束后再撤掉两层截图。
+        private func coverTransition(_ tv: UITextView, to: CGPoint, dir: Int) {
+            guard !animating, let host = tv.superview else {
+                tv.setContentOffset(to, animated: false)
+                return
+            }
+            animating = true
+
+            let frame = tv.frame
+            let height = tv.bounds.height
+
+            let old = tv.snapshotView(afterScreenUpdates: false)
+            old?.frame = frame
+            if let old = old { host.addSubview(old) }
+
+            tv.setContentOffset(to, animated: false)
+            tv.layoutIfNeeded()
+
+            guard let fresh = tv.snapshotView(afterScreenUpdates: true) else {
+                old?.removeFromSuperview()
+                animating = false
+                return
+            }
+            fresh.frame = frame.offsetBy(dx: 0, dy: CGFloat(dir) * height)
+            host.addSubview(fresh)
+
+            UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseOut]) {
+                fresh.frame = frame
+            } completion: { _ in
+                fresh.removeFromSuperview()
+                old?.removeFromSuperview()
+                self.animating = false
+            }
+        }
+
+        // MARK: 进度
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
             let maxY = max(1, scrollView.contentSize.height - scrollView.bounds.height)

@@ -4,9 +4,10 @@ import UniformTypeIdentifiers
 struct ReaderSettingsView: View {
     @EnvironmentObject private var library: Library
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
 
     @State private var showFontImporter = false
+    @State private var showLegal = false
+    @State private var showAbout = false
 
     private var s: ReaderSettings { library.settings }
 
@@ -39,6 +40,10 @@ struct ReaderSettingsView: View {
 
                 sectionLabel("阅读背景")
                 backgroundSwatches
+                    .padding(.bottom, 22)
+
+                sectionLabel("阅读方式")
+                readingModeList
                     .padding(.bottom, 22)
 
                 Hairline()
@@ -103,11 +108,41 @@ struct ReaderSettingsView: View {
 
                 sectionLabel("关于")
                 VStack(spacing: 0) {
-                    legalRow("隐私政策", anchor: "privacy")
+                    Button {
+                        showAbout = true
+                    } label: {
+                        HStack {
+                            Text("关于「页」")
+                                .font(.system(size: 13))
+                                .foregroundColor(Ink.black)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(Ink.faint)
+                        }
+                        .padding(.vertical, 14)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
                     Hairline()
-                    legalRow("用户协议", anchor: "terms")
-                    Hairline()
-                    legalRow("第三方 SDK 清单", anchor: "sdk")
+
+                    Button {
+                        showLegal = true
+                    } label: {
+                        HStack {
+                            Text("隐私政策 · 用户协议 · 第三方 SDK 清单")
+                                .font(.system(size: 13))
+                                .foregroundColor(Ink.black)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(Ink.faint)
+                        }
+                        .padding(.vertical, 14)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.bottom, 12)
 
@@ -126,6 +161,52 @@ struct ReaderSettingsView: View {
                 // 新字体进来就顺手选上，省得再点一次
                 if !library.noticeIsError, let fam = library.customFamilies.last {
                     library.settings.fontKey = "family:\(fam)"
+                }
+            }
+        }
+        .sheet(isPresented: $showLegal) {
+            LegalView()
+        }
+        .sheet(isPresented: $showAbout) {
+            AboutView()
+        }
+    }
+
+    // MARK: 阅读方式
+
+    private var readingModeList: some View {
+        VStack(spacing: 0) {
+            ForEach(ReadingMode.allCases) { m in
+                Button {
+                    library.settings.readingMode = m
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: m.glyph)
+                            .font(.system(size: 13))
+                            .foregroundColor(Ink.dim)
+                            .frame(width: 20, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(m.name)
+                                .font(.system(size: 13, weight: s.readingMode == m ? .medium : .regular))
+                                .foregroundColor(Ink.black)
+                            Text(m.detail)
+                                .font(.system(size: 10.5))
+                                .foregroundColor(Ink.faint)
+                        }
+                        Spacer(minLength: 6)
+                        if s.readingMode == m {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(Ink.black)
+                        }
+                    }
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if m != ReadingMode.allCases.last {
+                    Hairline()
                 }
             }
         }
@@ -201,29 +282,6 @@ struct ReaderSettingsView: View {
             .font(.system(size: 11, weight: .medium))
             .foregroundColor(Ink.dim)
             .padding(.bottom, 10)
-    }
-
-    // MARK: 法务条目
-
-    private func legalRow(_ title: String, anchor: String) -> some View {
-        Button {
-            if let u = URL(string: "https://reader.lingyan.cyou/legal.html#\(anchor)") {
-                openURL(u)
-            }
-        } label: {
-            HStack {
-                Text(title)
-                    .font(.system(size: 13))
-                    .foregroundColor(Ink.black)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(Ink.faint)
-            }
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private func sliderRow(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double, suffix: String) -> some View {

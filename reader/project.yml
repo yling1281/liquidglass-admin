@@ -3,7 +3,7 @@ name: PageReader
 options:
   bundleIdPrefix: cn.yling1281
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "16.1"
   createIntermediateGroups: true
   groupSortPosition: top
 
@@ -26,6 +26,10 @@ targets:
       - path: Sources
         excludes:
           - "Info.plist"
+      - path: Shared
+    dependencies:
+      - target: PageReaderWidgets
+        embed: true
     settings:
       base:
         PRODUCT_NAME: PageReader
@@ -35,4 +39,25 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
         SUPPORTS_MACCATALYST: "NO"
+        SWIFT_STRICT_CONCURRENCY: minimal
+
+  # 灵动岛 / 锁屏实时活动：只画界面，不联网、不读任何数据。
+  PageReaderWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+        excludes:
+          - "Info.plist"
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_NAME: PageReaderWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: cn.yling1281.pagereader.widgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+        SKIP_INSTALL: "YES"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
         SWIFT_STRICT_CONCURRENCY: minimal

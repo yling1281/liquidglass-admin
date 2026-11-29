@@ -88,6 +88,25 @@ def main():
     with open(os.path.join(assets, "Contents.json"), "w", encoding="utf-8") as f:
         json.dump({"info": {"author": "xcode", "version": 1}}, f, indent=2)
 
+    # 同一张图再导一份成 imageset，给「关于」页用（App 图标本身不能按名字加载）
+    logo = os.path.join(assets, "Logo.imageset")
+    os.makedirs(logo, exist_ok=True)
+    write_png(os.path.join(logo, "Logo.png"), render())
+    with open(os.path.join(logo, "Contents.json"), "w", encoding="utf-8") as f:
+        json.dump(
+            {
+                "images": [
+                    {"filename": "Logo.png", "idiom": "universal", "scale": "1x"},
+                    {"idiom": "universal", "scale": "2x"},
+                    {"idiom": "universal", "scale": "3x"},
+                ],
+                "info": {"author": "xcode", "version": 1},
+            },
+            f,
+            ensure_ascii=False,
+            indent=2,
+        )
+
     size = os.path.getsize(os.path.join(out, "AppIcon1024.png"))
     print("icon written: %d bytes" % size)
     assert size > 2000, "图标文件太小，可能没画上"

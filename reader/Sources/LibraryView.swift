@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct LibraryView: View {
     @EnvironmentObject private var library: Library
@@ -13,6 +14,7 @@ struct LibraryView: View {
 
     @State private var route: Route?
     @State private var activeTag: String?
+    @State private var resumeID: UUID?
 
     private var columns: [GridItem] {
         [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)]
@@ -31,6 +33,12 @@ struct LibraryView: View {
                         noticeBar
                     }
 
+                    if let last = library.continueBook, activeTag == nil {
+                        resumeCard(last)
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 20)
+                    }
+
                     if !library.allTags.isEmpty {
                         tagBar
                             .padding(.bottom, 18)
@@ -44,7 +52,7 @@ struct LibraryView: View {
                         LazyVGrid(columns: columns, spacing: 22) {
                             ForEach(library.filtered(tag: activeTag)) { book in
                                 NavigationLink(value: book) {
-                                    BookCard(book: book)
+                                    BookCard(book: book, image: library.coverImage(book))
                                 }
                                 .buttonStyle(PressableStyle())
                             }
@@ -82,6 +90,20 @@ struct LibraryView: View {
             .navigationDestination(for: Book.self) { book in
                 BookDetailView(bookID: book.id)
             }
+            .navigationDestination(isPresented: Binding(
+                get: { resumeID != nil },
+                set: { if !$0 { resumeID = nil } }
+            )) {
+                if let id = resumeID {
+                    ReaderView(bookID: id)
+                }
+            }
+        }
+        .onOpenURL { url in
+            // 灵动岛 / 锁屏卡片点进来的深链：回到上次读的那本
+            if url.scheme == "pagereader" {
+                resumeID = library.continueBook?.id ?? library.books.first?.id
+            }
         }
         .sheet(item: $route) { r in
             switch r {
@@ -102,6 +124,57 @@ struct LibraryView: View {
             try? await Task.sleep(nanoseconds: 3_200_000_000)
             if !library.noticeIsError { library.notice = nil }
         }
+    }
+
+    // MARK: 继续阅读（记住上次读到哪）
+
+    private func resumeCard(_ book: Book) -> some View {
+        Button {
+            resumeID = book.id
+        } label: {
+            HStack(spacing: 14) {
+                BookCoverArt(
+                    book: book,
+                    image: library.coverImage(book),
+                    cornerRadius: 8,
+                    titleSize: 10,
+                    showsMeta: false,
+                    inset: 6
+                )
+                .frame(width: 50, height: 72)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Eyebrow(text: "CONTINUE")
+                    Text(book.title)
+                        .font(.system(size: 15, weight: .medium, design: .serif))
+                        .foregroundColor(Ink.black)
+                        .lineLimit(1)
+                    Text(book.started
+                         ? "读到「\(book.chapterTitle)」· \(Int(book.progress * 100))%"
+                         : "还没翻过，从第一章开始")
+                        .font(.system(size: 11))
+                        .foregroundColor(Ink.dim)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 6)
+
+                Image(systemName: "play.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(Ink.paper)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Ink.black))
+            }
+            .padding(14)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Ink.surface)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Ink.line, lineWidth: 1)
+            )
+        }
+        .buttonStyle(PressableStyle())
     }
 
     // MARK: 结果提示
@@ -228,45 +301,12 @@ struct LibraryView: View {
 
 struct BookCard: View {
     let book: Book
+    var image: UIImage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Ink.surface)
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Ink.line, lineWidth: 1)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Eyebrow(text: book.format.label)
-                        Spacer()
-                        if book.started {
-                            Text("\(Int(book.progress * 100))%")
-                                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                .foregroundColor(Ink.faint)
-                        }
-                    }
-                    Spacer(minLength: 12)
-                    Hairline()
-                        .padding(.bottom, 10)
-                    Text(book.title)
-                        .font(.system(size: 17, weight: .medium, design: .serif))
-                        .foregroundColor(Ink.black)
-                        .lineLimit(4)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !book.author.isEmpty {
-                        Text(book.author)
-                            .font(.system(size: 10.5))
-                            .foregroundColor(Ink.dim)
-                            .lineLimit(1)
-                            .padding(.top, 5)
-                    }
-                }
-                .padding(14)
-            }
-            .aspectRatio(0.68, contentMode: .fit)
+            BookCoverArt(book: book, image: image)
+                .aspectRatio(0.68, contentMode: .fit)
 
             HStack(spacing: 6) {
                 Text("\(book.chapters.count) 章")

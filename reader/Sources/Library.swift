@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// 书库：books + 用户标签 + 阅读设置。全部落在 Documents 里，离线可用。
@@ -18,6 +19,10 @@ final class Library: ObservableObject {
     }
 
     private var cache: [UUID: String] = [:]
+    private var coverCache: [UUID: UIImage] = [:]
+    /// 从「文件」App 分享 / 用「页」打开进来的文件，可能比 load() 还早到
+    private var queue: [URL] = []
+    private(set) var didLoad = false
 
     // MARK: 路径
 
@@ -25,8 +30,17 @@ final class Library: ObservableObject {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
     static var booksDir: URL { docs.appendingPathComponent("Books", isDirectory: true) }
+    static var coversDir: URL { docs.appendingPathComponent("Covers", isDirectory: true) }
     private static var metaURL: URL { docs.appendingPathComponent("library.json") }
     private static var settingsURL: URL { docs.appendingPathComponent("settings.json") }
+    /// 上一次读的那本，用来在书架顶部做「继续阅读」
+    private static let lastOpenedKey = "reader.lastOpenedBook"
+
+    @Published var lastOpenedID: UUID? {
+        didSet {
+            UserDefaults.standard.set(lastOpenedID?.uuidString, forKey: Library.lastOpenedKey)
+        }
+    }
 
     private struct Snapshot: Codable {
         var books: [Book]
@@ -52,6 +66,26 @@ final class Library: ObservableObject {
             seedSamples()
             save()
         }
+        if let s = UserDefaults.standard.string(forKey: Library.lastOpenedKey),
+           let id = UUID(uuidString: s),
+           books.contains(where: { $0.id == id }) {
+            lastOpenedID = id
+        }
+        didLoad = true
+        flushQueue()
+    }
+
+    /// 外部送进来的文件先排队：冷启动时 load() 还没跑，直接导入会被随后的读盘覆盖掉。
+    func enqueueFiles(_ urls: [URL]) {
+        queue.append(contentsOf: urls)
+        flushQueue()
+    }
+
+    private func flushQueue() {
+        guard didLoad, !queue.isEmpty else { return }
+        let urls = queue
+        queue.removeAll()
+        importFiles(urls)
     }
 
     func save() {
@@ -233,9 +267,83 @@ final class Library: ObservableObject {
     func delete(_ book: Book) {
         let url = Library.booksDir.appendingPathComponent(book.fileName)
         try? FileManager.default.removeItem(at: url)
+        if let c = coverURL(book) { try? FileManager.default.removeItem(at: c) }
         cache.removeValue(forKey: book.id)
         books.removeAll { $0.id == book.id }
+        if lastOpenedID == book.id { lastOpenedID = books.first?.id }
         save()
+    }
+
+    // MARK: 封面
+
+    func coverURL(_ book: Book) -> URL? {
+        guard let name = book.coverName, !name.isEmpty else { return nil }
+        let url = Library.coversDir.appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    func coverImage(_ book: Book) -> UIImage? {
+        if let cached = coverCache[book.id] { return cached }
+        guard let url = coverURL(book), let img = UIImage(contentsOfFile: url.path) else { return nil }
+        let scaled = img.preparingThumbnail(of: CGSize(width: 480, height: 720)) ?? img
+        coverCache[book.id] = scaled
+        return scaled
+    }
+
+    /// 存封面：等比裁成 2:3，长边不超过 900，JPEG 0.82，一张几十 KB。
+    @discardableResult
+    func setCover(_ image: UIImage, for bookID: UUID) -> Bool {
+        guard let i = books.firstIndex(where: { $0.id == bookID }) else { return false }
+        try? FileManager.default.createDirectory(at: Library.coversDir, withIntermediateDirectories: true)
+
+        let target = CGSize(width: 720, height: 1080)
+        let scale = max(target.width / image.size.width, target.height / image.size.height)
+        let drawSize = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let origin = CGPoint(x: (target.width - drawSize.width) / 2,
+                             y: (target.height - drawSize.height) / 2)
+
+        let renderer = UIGraphicsImageRenderer(size: target)
+        let out = renderer.image { _ in
+            image.draw(in: CGRect(origin: origin, size: drawSize))
+        }
+        guard let data = out.jpegData(compressionQuality: 0.82) else { return false }
+
+        let name = "\(bookID.uuidString).jpg"
+        let url = Library.coversDir.appendingPathComponent(name)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            return false
+        }
+        if let old = books[i].coverName, old != name {
+            try? FileManager.default.removeItem(at: Library.coversDir.appendingPathComponent(old))
+        }
+        books[i].coverName = name
+        coverCache[bookID] = out.preparingThumbnail(of: CGSize(width: 480, height: 720)) ?? out
+        save()
+        return true
+    }
+
+    func removeCover(for bookID: UUID) {
+        guard let i = books.firstIndex(where: { $0.id == bookID }) else { return }
+        if let name = books[i].coverName {
+            try? FileManager.default.removeItem(at: Library.coversDir.appendingPathComponent(name))
+        }
+        books[i].coverName = nil
+        coverCache.removeValue(forKey: bookID)
+        save()
+    }
+
+    // MARK: 记忆
+
+    func markOpened(_ bookID: UUID) {
+        lastOpenedID = bookID
+    }
+
+    /// 上次读的那本（已删除或从未读过的返回 nil）
+    var continueBook: Book? {
+        guard let id = lastOpenedID, let b = books.first(where: { $0.id == id }) else { return nil }
+        return b
     }
 
     func saveProgress(bookID: UUID, chapterIndex: Int, chapterProgress: Double) {

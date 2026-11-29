@@ -33,9 +33,7 @@ struct ConsentGate: View {
     var onAccept: () -> Void
     var onDecline: () -> Void
 
-    @Environment(\.openURL) private var openURL
-
-    private var legalURL: String { "https://reader.lingyan.cyou/legal.html" }
+    @State private var showLegal = false
 
     var body: some View {
         ZStack {
@@ -57,20 +55,34 @@ struct ConsentGate: View {
 
                 VStack(alignment: .leading, spacing: 16) {
                     fact("不收集任何个人信息", "没有账号、没有统计、没有广告，也没有设备指纹。")
-                    fact("书和进度只存在本机", "导入的正文、章节、标签、阅读位置都保存在 App 沙盒里，不上传、不同步。")
-                    fact("只联网一次", "启动时向 reader.lingyan.cyou 请求一次版本号判断是否要更新，不携带任何数据。")
+                    fact("书和进度只存在本机", "导入的正文、章节、标签、封面、阅读位置都保存在 App 沙盒里，不上传、不同步。")
+                    fact("联网只有两件事", "启动时取一次版本号判断更新，打开条款时取一次文本；两次都不携带任何数据。")
                 }
                 .padding(.top, 26)
 
                 Hairline()
                     .padding(.vertical, 20)
 
-                VStack(alignment: .leading, spacing: 0) {
-                    legalRow("隐私政策", "privacy")
-                    Hairline()
-                    legalRow("用户协议", "terms")
-                    Hairline()
-                    legalRow("第三方 SDK 清单", "sdk")
+                VStack(spacing: 0) {
+                    Button {
+                        showLegal = true
+                    } label: {
+                        HStack {
+                            Text("隐私政策 · 用户协议 · 第三方 SDK 清单")
+                                .font(.system(size: 13))
+                                .foregroundColor(Ink.black)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(Ink.faint)
+                        }
+                        .padding(.vertical, 13)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .sheet(isPresented: $showLegal) {
+                    LegalView()
                 }
 
                 Spacer(minLength: 20)
@@ -120,24 +132,5 @@ struct ConsentGate: View {
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    private func legalRow(_ title: String, _ anchor: String) -> some View {
-        Button {
-            if let u = URL(string: "\(legalURL)#\(anchor)") { openURL(u) }
-        } label: {
-            HStack {
-                Text(title)
-                    .font(.system(size: 13))
-                    .foregroundColor(Ink.black)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(Ink.faint)
-            }
-            .padding(.vertical, 13)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }

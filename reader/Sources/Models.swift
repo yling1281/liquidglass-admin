@@ -39,6 +39,8 @@ struct Book: Codable, Identifiable, Hashable {
     var lastReadAt: Date?
     var chapterIndex: Int = 0
     var chapterProgress: Double = 0
+    /// 自定义封面图在 Documents/Covers 里的文件名；nil 表示用排版生成的默认封面
+    var coverName: String? = nil
 
     var fileName: String { "\(id.uuidString).txt" }
 
@@ -82,6 +84,43 @@ enum Appearance: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+// MARK: - 阅读方式
+
+/// 翻页方式。滚动是连续的，其余三种按整屏分页。
+enum ReadingMode: String, Codable, CaseIterable, Identifiable {
+    case scroll, slide, cover, instant
+
+    var id: String { rawValue }
+    var isPaged: Bool { self != .scroll }
+
+    var name: String {
+        switch self {
+        case .scroll: return "滚动"
+        case .slide: return "平移"
+        case .cover: return "覆盖"
+        case .instant: return "无动画"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .scroll: return "上下连续滑动，不分页"
+        case .slide: return "整页上下平移，带缓动"
+        case .cover: return "新页从下方盖住上一页"
+        case .instant: return "点一下就换页，不带动画"
+        }
+    }
+
+    var glyph: String {
+        switch self {
+        case .scroll: return "arrow.up.and.down"
+        case .slide: return "rectangle.portrait.and.arrow.up"
+        case .cover: return "square.on.square"
+        case .instant: return "bolt"
+        }
+    }
+}
+
 // MARK: - 阅读设置
 
 struct ReaderSettings: Codable, Equatable {
@@ -93,12 +132,13 @@ struct ReaderSettings: Codable, Equatable {
     var indent: Bool = true
     var backgroundKey: String = "auto"
     var appearance: Appearance = .system
+    var readingMode: ReadingMode = .scroll
 
     // 新版本加了字段也不至于把旧设置读崩
     init() {}
 
     enum CodingKeys: String, CodingKey {
-        case fontKey, fontSize, lineHeight, paragraphSpacing, margin, indent, backgroundKey, appearance
+        case fontKey, fontSize, lineHeight, paragraphSpacing, margin, indent, backgroundKey, appearance, readingMode
     }
 
     init(from decoder: Decoder) throws {
@@ -112,6 +152,7 @@ struct ReaderSettings: Codable, Equatable {
         indent = (try? c.decode(Bool.self, forKey: .indent)) ?? d.indent
         backgroundKey = (try? c.decode(String.self, forKey: .backgroundKey)) ?? d.backgroundKey
         appearance = (try? c.decode(Appearance.self, forKey: .appearance)) ?? d.appearance
+        readingMode = (try? c.decode(ReadingMode.self, forKey: .readingMode)) ?? d.readingMode
     }
 
     var background: ReaderBackground {
