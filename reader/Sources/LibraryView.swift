@@ -268,7 +268,7 @@ struct LibraryView: View {
                 .font(.system(size: 13))
                 .foregroundColor(Ink.dim)
                 .lineSpacing(5)
-            Text("也可以直接在「文件」App 里把书拖进「页」的文件夹。")
+            Text("也可以在「文件」App 里长按一本书 → 共享 →「页」，直接导入；或把书拖进「页」的文件夹。")
                 .font(.system(size: 11.5))
                 .foregroundColor(Ink.faint)
             Button {

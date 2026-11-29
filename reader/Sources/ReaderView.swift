@@ -16,6 +16,7 @@ struct ReaderView: View {
     @State private var showTOC = false
     @State private var loaded = false
     @State private var lastSync = Date.distantPast
+    @State private var lastPersist = Date.distantPast
 
     private var book: Book? { library.book(id: bookID) }
     private var settings: ReaderSettings { library.settings }
@@ -55,6 +56,7 @@ struct ReaderView: View {
         }
         .onChange(of: progress) { _ in
             syncActivity()
+            autosave()
         }
         .sheet(isPresented: $showSettings) {
             ReaderSettingsView()
@@ -308,6 +310,13 @@ struct ReaderView: View {
     private func persist() {
         guard loaded || !chapterBody.isEmpty else { return }
         library.saveProgress(bookID: bookID, chapterIndex: chapterIndex, chapterProgress: progress)
+        lastPersist = Date()
+    }
+
+    /// 边读边存：每 6 秒落一次盘，强杀进程也不会丢掉刚读的那几页。
+    private func autosave() {
+        guard Date().timeIntervalSince(lastPersist) > 6 else { return }
+        persist()
     }
 }
 
