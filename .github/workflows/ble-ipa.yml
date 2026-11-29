@@ -1,17 +1,23 @@
-name: CI
+name: BLE IPA
 
-# 推 main 就出包（约 80 秒一轮）：编译 → 打未签名 IPA → 发 Release。
-# 手机上用全能签 / Sideloadly / AltStore 自签安装。
-#
-# 为什么在 GitHub 上编：Windows 没有 Xcode。public 仓库的 macOS runner 免费不限量。
+# 只负责 ble-remote/ 这个小工程：编译 → 未签名 IPA → Release。
+# 和仓库里的 Build IPA（LiquidGlassAdmin）完全独立：各有 paths 过滤、各有 tag 前缀。
+# 代码在 ble-remote/ 子目录，所以 run 步骤统一切到那个目录。
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'ble-remote/**'
+      - '.github/workflows/ble-ipa.yml'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+defaults:
+  run:
+    working-directory: ble-remote
 
 jobs:
   build:
@@ -23,7 +29,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 图标由脚本现场画，不进仓库（二进制不适合走文本推送）
+      # 图标由脚本现场画，不进仓库
       - name: Generate app icon
         run: python3 scripts/make_icon.py
 
@@ -46,7 +52,7 @@ jobs:
             CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
             APP_BUILD="${GITHUB_SHA}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            > build.log 2>&1 || { echo "===== BUILD FAILED ====="; tail -n 150 build.log; exit 1; }
+            > build.log 2>&1 || { echo "===== BUILD FAILED ====="; tail -n 120 build.log; exit 1; }
 
       - name: Package IPA
         if: success()
@@ -55,7 +61,7 @@ jobs:
           APP="build/Release-iphoneos/BLECtrl.app"
           test -d "$APP" || { echo "没有产物目录"; ls -R build | head -50; exit 1; }
 
-          # 确认网页真的被打进包 —— 少了它 App 起来是白屏
+          # 网页没进 bundle 的话 App 起来是白屏，这里直接拦下来
           test -f "$APP/index.html" || { echo "index.html 没进 bundle"; ls -la "$APP"; exit 1; }
 
           rm -rf Payload *.ipa
@@ -65,7 +71,6 @@ jobs:
           rm -f  Payload/App.app/embedded.mobileprovision
           /usr/bin/zip -qry -X BLECtrl-unsigned.ipa Payload
 
-          # 备用：adhoc 自签一份，个别签名工具更认这个
           codesign -f -s - --deep Payload/App.app || true
           /usr/bin/zip -qry -X BLECtrl-adhoc.ipa Payload
 
@@ -75,16 +80,16 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
+          tag_name: ble-build-${{ github.run_number }}
           name: 遥控台 build ${{ github.run_number }}
           body: |
             未签名 IPA，用签名工具自签后安装。
-            Build ${{ github.sha }}
+            Build `${{ github.sha }}`
           files: |
-            BLECtrl-unsigned.ipa
-            BLECtrl-adhoc.ipa
+            ble-remote/BLECtrl-unsigned.ipa
+            ble-remote/BLECtrl-adhoc.ipa
 
-      # 失败时把编译日志发出来 —— Actions 日志接口要鉴权，公开 Release 不用
+      # 失败时把编译日志发成公开 Release —— Actions 日志接口要鉴权，公开 Release 不用
       - name: Ensure log exists
         if: always()
         run: |
@@ -108,10 +113,10 @@ jobs:
         if: failure()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: log-${{ github.run_number }}
-          name: 构建失败日志 ${{ github.run_number }}
+          tag_name: ble-log-${{ github.run_number }}
+          name: 遥控台 构建失败日志 ${{ github.run_number }}
           prerelease: true
-          body_path: errors.txt
+          body_path: ble-remote/errors.txt
           files: |
-            errors.txt
-            build.log
+            ble-remote/errors.txt
+            ble-remote/build.log
