@@ -11,3 +11,6 @@ galc 是一款黑白灰水墨风的 AI 聊天 App（Flutter，Android + iOS 共�
 
 
 v0.2.0：新增启动动效、水墨 logo 应用图标、模型供应商管理（DeepSeek / GLM / Kimi / Claude / Gemini / OpenAI，拉取模型）、公告与更新弹窗。
+
+
+v0.3.0：首页服务器状态毫秒条与 15 秒轮询、公告/更新轮询弹窗、DeepSeek 内置网页登录自动抓取 API Key。
