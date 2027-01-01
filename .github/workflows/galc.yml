@@ -63,7 +63,7 @@ jobs:
           flutter create --org com.galc --project-name galc --platforms android,ios .
           python3 scripts/ci_patch.py
           flutter pub get
-          flutter build apk --release --build-name=0.1.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../apk-build.log
+          flutter build apk --release --build-name=0.2.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../apk-build.log
 
       - name: Collect failure info
         if: failure()
@@ -140,7 +140,7 @@ jobs:
           flutter create --org com.galc --project-name galc --platforms android,ios .
           python3 scripts/ci_patch.py
           flutter pub get
-          flutter build ios --release --no-codesign --build-name=0.1.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../ios-build.log
+          flutter build ios --release --no-codesign --build-name=0.2.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../ios-build.log
           cd ../..
           APP=galc/app/build/ios/iphoneos/Runner.app
           test -d "$APP"
