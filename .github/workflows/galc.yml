@@ -401,3 +401,5 @@ jobs:
             - galc-cli-x86_64-linux-musl / galc-cli-aarch64-linux-musl（Alpine）
             install.sh 自动按架构与 libc 挑选；原生不可用时回退纯 Python 版。
           files: dist/galc-cli-*
+
+# build 44: lanzou direct-link fallback + cli bind-first default
