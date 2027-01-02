@@ -68,7 +68,7 @@ jobs:
           flutter create --org com.galc --project-name galc --platforms android,ios .
           python3 scripts/ci_patch.py
           flutter pub get
-          flutter build apk --release --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../apk-build.log
+          flutter build apk --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../apk-build.log
 
       - name: Collect failure info
         if: failure()
@@ -145,7 +145,7 @@ jobs:
           flutter create --org com.galc --project-name galc --platforms android,ios .
           python3 scripts/ci_patch.py
           flutter pub get
-          flutter build ios --release --no-codesign --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../ios-build.log
+          flutter build ios --release --no-codesign --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../ios-build.log
           cd ../..
           APP=galc/app/build/ios/iphoneos/Runner.app
           test -d "$APP"
@@ -222,7 +222,7 @@ jobs:
           cd galc/app
           flutter create --org com.galc --project-name galc --platforms linux .
           flutter pub get
-          flutter build linux --release --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../linux-build.log
+          flutter build linux --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../linux-build.log
           cd ../..
           tar -czf galc-linux-x64.tar.gz -C galc/app/build/linux/x64/release bundle
           ls -la galc-linux-x64.tar.gz
@@ -270,7 +270,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter pub get
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          flutter build windows --release --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | Tee-Object ../../windows-build.log
+          flutter build windows --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | Tee-Object ../../windows-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Set-Location ../..
           Compress-Archive -Path 'galc/app/build/windows/x64/runner/Release/*' -DestinationPath 'galc-windows-x64.zip' -Force
