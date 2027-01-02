@@ -230,6 +230,15 @@ jobs:
           cd ../..
           tar -czf galc-linux-x64.tar.gz -C galc/app/build/linux/x64/release bundle
           ls -la galc-linux-x64.tar.gz
+      - name: Publish Linux failure log
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: galc-linux-log-${{ github.run_number }}
+          name: galc Linux 失败日志 ${{ github.run_number }}
+          prerelease: true
+          body: galc Linux 构建失败，详见附件日志。
+          files: linux-build.log
       - name: Publish Linux
         if: success()
         uses: softprops/action-gh-release@v2
@@ -282,6 +291,15 @@ jobs:
           Set-Location ../..
           Compress-Archive -Path 'galc/app/build/windows/x64/runner/Release/*' -DestinationPath 'galc-windows-x64.zip' -Force
           Get-Item galc-windows-x64.zip | Select-Object Name,Length
+      - name: Publish Windows failure log
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: galc-win-log-${{ github.run_number }}
+          name: galc Windows 失败日志 ${{ github.run_number }}
+          prerelease: true
+          body: galc Windows 构建失败，详见附件日志。
+          files: windows-build.log
       - name: Publish Windows
         if: success()
         uses: softprops/action-gh-release@v2
