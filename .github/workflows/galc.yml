@@ -241,34 +241,35 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Fetch galc source
-        shell: bash
+        shell: pwsh
         run: |
-          set -e
-          SRC_URL=$(tr -d ' \r\n' < galc/.bootstrap-url)
-          echo "source: $SRC_URL"
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --max-time 300 -o src.zip "$SRC_URL"
-          ls -l src.zip
-          rm -rf src_tmp && mkdir -p src_tmp
-          unzip -q src.zip -d src_tmp
-          rm -rf galc/app && mkdir -p galc/app
-          cp -R "src_tmp/galc-app/." galc/app/
-          test -f galc/app/lib/main.dart
+          $url = (Get-Content galc/.bootstrap-url -Raw).Trim()
+          Write-Host "source: $url"
+          Invoke-WebRequest -Uri $url -OutFile src.zip
+          Get-Item src.zip | Select-Object Name,Length
+          Expand-Archive -Path src.zip -DestinationPath src_tmp -Force
+          if (Test-Path galc/app) { Remove-Item -Recurse -Force galc/app }
+          New-Item -ItemType Directory -Force galc/app | Out-Null
+          Copy-Item -Recurse -Force src_tmp/galc-app/* galc/app/
+          if (-not (Test-Path galc/app/lib/main.dart)) { throw "source incomplete" }
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
       - name: Build Windows
-        shell: bash
+        shell: pwsh
         run: |
-          set -o pipefail
-          cd galc/app
+          Set-Location galc/app
           flutter create --org com.galc --project-name galc --platforms windows .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter pub get
-          flutter build windows --release --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../windows-build.log
-          cd ../..
-          powershell -Command "Compress-Archive -Path 'galc/app/build/windows/x64/runner/Release/*' -DestinationPath 'galc-windows-x64.zip' -Force"
-          ls -la galc-windows-x64.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter build windows --release --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | Tee-Object ../../windows-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location ../..
+          Compress-Archive -Path 'galc/app/build/windows/x64/runner/Release/*' -DestinationPath 'galc-windows-x64.zip' -Force
+          Get-Item galc-windows-x64.zip | Select-Object Name,Length
       - name: Publish Windows
         if: success()
         uses: softprops/action-gh-release@v2
