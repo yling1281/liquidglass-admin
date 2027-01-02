@@ -225,6 +225,7 @@ jobs:
           flutter pub get
           flutter build linux --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../linux-build.log
           cp platforms/linux/setup_network.sh build/linux/x64/release/bundle/
+          cp platforms/linux/app_icon.png build/linux/x64/release/bundle/
           cp platforms/linux/galc-cli build/linux/x64/release/bundle/
           chmod +x build/linux/x64/release/bundle/galc-cli
           cd ../..
