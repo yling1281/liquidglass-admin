@@ -63,7 +63,7 @@ jobs:
           flutter create --org com.galc --project-name galc --platforms android,ios .
           python3 scripts/ci_patch.py
           flutter pub get
-          flutter build apk --release --build-name=0.5.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../apk-build.log
+          flutter build apk --release --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../apk-build.log
 
       - name: Collect failure info
         if: failure()
@@ -140,7 +140,7 @@ jobs:
           flutter create --org com.galc --project-name galc --platforms android,ios .
           python3 scripts/ci_patch.py
           flutter pub get
-          flutter build ios --release --no-codesign --build-name=0.5.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../ios-build.log
+          flutter build ios --release --no-codesign --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../ios-build.log
           cd ../..
           APP=galc/app/build/ios/iphoneos/Runner.app
           test -d "$APP"
@@ -187,3 +187,93 @@ jobs:
             galc iOS 未签名 IPA（需要自签工具签名后安装）
             build ${{ github.run_number }} · ${{ github.sha }}
           files: galc-unsigned.ipa
+
+  linux:
+    name: Linux desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Fetch galc source
+        run: |
+          set -e
+          SRC_URL=$(tr -d ' \r\n' < galc/.bootstrap-url)
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --max-time 300 -o "$RUNNER_TEMP/src.zip" "$SRC_URL"
+          rm -rf "$RUNNER_TEMP/src" && mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$RUNNER_TEMP/src.zip" -d "$RUNNER_TEMP/src"
+          rm -rf galc/app && mkdir -p galc/app
+          cp -R "$RUNNER_TEMP/src/galc-app/." galc/app/
+      - name: Install GTK deps
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libblkid-dev liblzma-dev libcurl4-openssl-dev
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build Linux
+        run: |
+          set -o pipefail
+          cd galc/app
+          flutter create --org com.galc --project-name galc --platforms linux .
+          flutter pub get
+          flutter build linux --release --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../linux-build.log
+          cd ../..
+          tar -czf galc-linux-x64.tar.gz -C galc/app/build/linux/x64/release bundle
+          ls -la galc-linux-x64.tar.gz
+      - name: Publish Linux
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: galc-linux-${{ github.run_number }}
+          name: galc Linux x64 build ${{ github.run_number }}
+          body: |
+            galc Linux x64 桌面版（解压 bundle 后运行 galc）
+            支持扫码登录与聊天记录云同步
+            build ${{ github.run_number }} · ${{ github.sha }}
+          files: galc-linux-x64.tar.gz
+
+  windows:
+    name: Windows desktop (.exe)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Fetch galc source
+        shell: bash
+        run: |
+          set -e
+          SRC_URL=$(tr -d ' \r\n' < galc/.bootstrap-url)
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --max-time 300 -o "$RUNNER_TEMP/src.zip" "$SRC_URL"
+          rm -rf "$RUNNER_TEMP/src" && mkdir -p "$RUNNER_TEMP/src"
+          unzip -q "$RUNNER_TEMP/src.zip" -d "$RUNNER_TEMP/src"
+          rm -rf galc/app && mkdir -p galc/app
+          cp -R "$RUNNER_TEMP/src/galc-app/." galc/app/
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Build Windows
+        shell: bash
+        run: |
+          set -o pipefail
+          cd galc/app
+          flutter create --org com.galc --project-name galc --platforms windows .
+          flutter pub get
+          flutter build windows --release --build-name=0.6.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../windows-build.log
+          cd ../..
+          powershell -Command "Compress-Archive -Path 'galc/app/build/windows/x64/runner/Release/*' -DestinationPath 'galc-windows-x64.zip' -Force"
+          ls -la galc-windows-x64.zip
+      - name: Publish Windows
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: galc-win-${{ github.run_number }}
+          name: galc Windows x64 build ${{ github.run_number }}
+          body: |
+            galc Windows x64 桌面版（运行 galc.exe）
+            支持扫码登录与聊天记录云同步
+            build ${{ github.run_number }} · ${{ github.sha }}
+          files: galc-windows-x64.zip
