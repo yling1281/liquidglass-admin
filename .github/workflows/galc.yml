@@ -245,11 +245,14 @@ jobs:
         run: |
           set -e
           SRC_URL=$(tr -d ' \r\n' < galc/.bootstrap-url)
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --max-time 300 -o "$RUNNER_TEMP/src.zip" "$SRC_URL"
-          rm -rf "$RUNNER_TEMP/src" && mkdir -p "$RUNNER_TEMP/src"
-          unzip -q "$RUNNER_TEMP/src.zip" -d "$RUNNER_TEMP/src"
+          echo "source: $SRC_URL"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --max-time 300 -o src.zip "$SRC_URL"
+          ls -l src.zip
+          rm -rf src_tmp && mkdir -p src_tmp
+          unzip -q src.zip -d src_tmp
           rm -rf galc/app && mkdir -p galc/app
-          cp -R "$RUNNER_TEMP/src/galc-app/." galc/app/
+          cp -R "src_tmp/galc-app/." galc/app/
+          test -f galc/app/lib/main.dart
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
