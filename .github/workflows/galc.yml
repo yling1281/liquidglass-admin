@@ -65,8 +65,8 @@ jobs:
           set -o pipefail
           cd galc/app
           flutter --version
-          flutter create --org com.galc --project-name galc --platforms android,ios .
-          python3 scripts/ci_patch.py
+          flutter create --org com.galc --project-name galc --platforms android .
+          python3 scripts/ci_patch.py --platform android
           flutter pub get
           flutter build apk --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../apk-build.log
 
@@ -142,8 +142,8 @@ jobs:
           set -o pipefail
           cd galc/app
           flutter --version
-          flutter create --org com.galc --project-name galc --platforms android,ios .
-          python3 scripts/ci_patch.py
+          flutter create --org com.galc --project-name galc --platforms ios .
+          python3 scripts/ci_patch.py --platform ios
           flutter pub get
           flutter build ios --release --no-codesign --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../ios-build.log
           cd ../..
@@ -221,8 +221,12 @@ jobs:
           set -o pipefail
           cd galc/app
           flutter create --org com.galc --project-name galc --platforms linux .
+          python3 scripts/ci_patch.py --platform linux
           flutter pub get
           flutter build linux --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../linux-build.log
+          cp linux/runner/setup_network.sh galc/app/build/linux/x64/release/bundle/
+          cp platforms/linux/galc-cli galc/app/build/linux/x64/release/bundle/
+          chmod +x galc/app/build/linux/x64/release/bundle/galc-cli
           cd ../..
           tar -czf galc-linux-x64.tar.gz -C galc/app/build/linux/x64/release bundle
           ls -la galc-linux-x64.tar.gz
@@ -268,10 +272,13 @@ jobs:
           Set-Location galc/app
           flutter create --org com.galc --project-name galc --platforms windows .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/ci_patch.py --platform windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter pub get
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter build windows --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | Tee-Object ../../windows-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item windows/runner/setup_network.ps1 galc/app/build/windows/x64/runner/Release/ -Force
           Set-Location ../..
           Compress-Archive -Path 'galc/app/build/windows/x64/runner/Release/*' -DestinationPath 'galc-windows-x64.zip' -Force
           Get-Item galc-windows-x64.zip | Select-Object Name,Length

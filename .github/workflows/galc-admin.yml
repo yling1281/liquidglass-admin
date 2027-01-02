@@ -1,0 +1,82 @@
+name: galc admin build
+
+# galc 独立管理后台（Flutter Windows EXE），与客户端 galc.yml 完全分开构建和发布。
+# 源码包地址放在 galc-admin/.bootstrap-url，CI 下载后现场 flutter create + build。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'galc-admin/**'
+      - '.github/workflows/galc-admin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: GALC Admin Windows EXE
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch galc-admin source
+        shell: pwsh
+        run: |
+          $url = (Get-Content galc-admin/.bootstrap-url -Raw).Trim()
+          Write-Host "source: $url"
+          Invoke-WebRequest -Uri $url -OutFile src.zip
+          Get-Item src.zip | Select-Object Name,Length
+          Expand-Archive -Path src.zip -DestinationPath src_tmp -Force
+          if (Test-Path galc-admin/app) { Remove-Item -Recurse -Force galc-admin/app }
+          New-Item -ItemType Directory -Force galc-admin/app | Out-Null
+          Copy-Item -Recurse -Force src_tmp/galc-admin/* galc-admin/app/
+          if (-not (Test-Path galc-admin/app/lib/main.dart)) { throw "source incomplete" }
+          Write-Host "files: $((Get-ChildItem -Path galc-admin/app -Recurse -File).Count)"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Admin Windows
+        shell: pwsh
+        run: |
+          Set-Location galc-admin/app
+          flutter create --org com.galc --project-name galc_admin --platforms windows .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter pub get
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter build windows --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | Tee-Object ../../admin-windows-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location ../..
+          Compress-Archive -Path 'galc-admin/app/build/windows/x64/runner/Release/*' -DestinationPath 'galc-admin-windows-x64.zip' -Force
+          Get-Item galc-admin-windows-x64.zip | Select-Object Name,Length
+
+      - name: Publish failure log
+        if: failure()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: galc-admin-log-${{ github.run_number }}
+          name: galc admin 失败日志 ${{ github.run_number }}
+          prerelease: true
+          body: |
+            galc 管理后台构建失败（run ${{ github.run_number }}），详见附件日志。
+          files: admin-windows-build.log
+
+      - name: Publish Admin EXE
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: galc-admin-win-${{ github.run_number }}
+          name: GALC 独立管理后台 EXE build ${{ github.run_number }}
+          body: |
+            GALC 管理后台（独立 EXE，与 galc 客户端分开）
+            解压后运行 galc_admin.exe
+            功能：用户/IP 封禁、设备空间与 P2P/9368 直连管理、中转站预留、公告与更新、官网编辑
+            build ${{ github.run_number }} · ${{ github.sha }}
+          files: galc-admin-windows-x64.zip
