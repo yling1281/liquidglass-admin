@@ -313,3 +313,91 @@ jobs:
           files: |
             galc-windows-x64.zip
             galc/app/installer/galc-Setup-0.7.1.exe
+
+  # galc-cli 原生多架构二进制：x86_64/ARM64 各出 glibc 与 musl(Alpine) 版，
+  # PyInstaller 单文件、无 python 依赖；install.sh 按机器自动挑选，失败回退纯 Python 版。
+  cli-native:
+    name: galc-cli native (${{ matrix.target }})
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-linux-gnu
+            runs-on: ubuntu-22.04
+          - target: aarch64-linux-gnu
+            runs-on: ubuntu-22.04-arm
+          - target: x86_64-linux-musl
+            runs-on: ubuntu-22.04
+            musl: true
+          - target: aarch64-linux-musl
+            runs-on: ubuntu-22.04-arm
+            musl: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Fetch galc source
+        run: |
+          set -e
+          SRC_URL=$(tr -d ' \r\n' < galc/.bootstrap-url)
+          echo "source: $SRC_URL"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 --max-time 300 -o src.zip "$SRC_URL"
+          test "$(wc -c < src.zip)" -gt 10000 || { echo "源码包不完整"; exit 1; }
+          mkdir -p src_tmp && unzip -q -o src.zip -d src_tmp
+          test -f src_tmp/galc-app/platforms/linux/galc-cli || { echo "缺 galc-cli 源码"; exit 1; }
+          mkdir -p clibuild
+          cp src_tmp/galc-app/platforms/linux/galc-cli clibuild/galc-cli.py
+      - name: Build native (glibc)
+        if: ${{ !matrix.musl }}
+        run: |
+          set -e
+          pip install --upgrade pip pyinstaller
+          cd clibuild
+          pyinstaller --onefile --clean --noconfirm --name galc-cli-${{ matrix.target }} galc-cli.py
+          ./dist/galc-cli-${{ matrix.target }} --help >/dev/null && echo "glibc native smoke ok"
+      - name: Build native (musl)
+        if: ${{ matrix.musl }}
+        run: |
+          set -e
+          cd clibuild
+          docker run --rm -v "$PWD:/w" -w /w alpine:3.20 sh -ec "
+            apk add --no-cache python3 py3-pip binutils >/dev/null
+            pip install --break-system-packages pyinstaller
+            pyinstaller --onefile --clean --noconfirm --name galc-cli-${{ matrix.target }} galc-cli.py
+            ./dist/galc-cli-${{ matrix.target }} --help >/dev/null && echo 'musl native smoke ok'
+          "
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: galc-cli-${{ matrix.target }}
+          path: clibuild/dist/galc-cli-${{ matrix.target }}
+
+  cli-release:
+    name: galc-cli multi-arch release
+    needs: [cli-native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Collect binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: galc-cli-*
+          merge-multiple: true
+          path: dist
+      - name: Prepare
+        run: |
+          chmod +x dist/galc-cli-*
+          ls -la dist/
+      - name: Publish CLI release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: galc-cli-${{ github.run_number }}
+          name: galc CLI 多架构原生构建 ${{ github.run_number }}
+          prerelease: true
+          body: |
+            galc-cli 原生单文件二进制（PyInstaller，无 python 依赖）：
+            - galc-cli-x86_64-linux-gnu / galc-cli-aarch64-linux-gnu
+            - galc-cli-x86_64-linux-musl / galc-cli-aarch64-linux-musl（Alpine）
+            install.sh 自动按架构与 libc 挑选；原生不可用时回退纯 Python 版。
+          files: dist/galc-cli-*
