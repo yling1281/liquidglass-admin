@@ -19,3 +19,5 @@ v0.3.0：首页服务器状态毫秒条与 15 秒轮询、公告/更新轮询弹
 v0.4.0：个人与 AI 头像、Markdown 文本渲染、深度思考模式（展示思考过程）、连接器页面（主动感知 / 剪贴板 / 时间 / 网页读取 / HTTP 接口 / GitHub / Notion）。
 
 0.6.0: cloud sync & relay hosted on GALC domain (galc-ai-chat.app.workbuddy.host/galc-sync).
+
+0.6.0 rebuild: fix static QR URL helper.
