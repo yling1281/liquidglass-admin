@@ -56,6 +56,11 @@ jobs:
           cache: true
 
       - name: Build APK
+        env:
+          GALC_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          GALC_STORE_PWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          GALC_KEY_PWD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GALC_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -o pipefail
           cd galc/app
