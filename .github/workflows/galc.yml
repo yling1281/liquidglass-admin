@@ -224,9 +224,9 @@ jobs:
           python3 scripts/ci_patch.py --platform linux
           flutter pub get
           flutter build linux --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../linux-build.log
-          cp linux/runner/setup_network.sh galc/app/build/linux/x64/release/bundle/
-          cp platforms/linux/galc-cli galc/app/build/linux/x64/release/bundle/
-          chmod +x galc/app/build/linux/x64/release/bundle/galc-cli
+          cp platforms/linux/setup_network.sh build/linux/x64/release/bundle/
+          cp platforms/linux/galc-cli build/linux/x64/release/bundle/
+          chmod +x build/linux/x64/release/bundle/galc-cli
           cd ../..
           tar -czf galc-linux-x64.tar.gz -C galc/app/build/linux/x64/release bundle
           ls -la galc-linux-x64.tar.gz
@@ -287,10 +287,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter build windows --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | Tee-Object ../../windows-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item windows/runner/setup_network.ps1 galc/app/build/windows/x64/runner/Release/ -Force
+          Copy-Item platforms/windows/setup_network.ps1 build/windows/x64/runner/Release/ -Force
           Set-Location ../..
           Compress-Archive -Path 'galc/app/build/windows/x64/runner/Release/*' -DestinationPath 'galc-windows-x64.zip' -Force
-          Get-Item galc-windows-x64.zip | Select-Object Name,Length
+          New-Item -ItemType Directory -Force galc/app/installer/payload | Out-Null
+          Copy-Item -Recurse -Force galc/app/build/windows/x64/runner/Release/* galc/app/installer/payload/
+          & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' galc/app/installer/setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item galc-windows-x64.zip,galc/app/installer/galc-Setup-0.7.0.exe | Select-Object Name,Length
       - name: Publish Windows failure log
         if: failure()
         uses: softprops/action-gh-release@v2
@@ -307,7 +311,9 @@ jobs:
           tag_name: galc-win-${{ github.run_number }}
           name: galc Windows x64 build ${{ github.run_number }}
           body: |
-            galc Windows x64 桌面版（运行 galc.exe）
-            支持扫码登录与聊天记录云同步
+            galc Windows x64 桌面版
+            推荐下载 galc-Setup-0.7.0.exe 安装包：可选安装目录，目录化部署并创建桌面快捷方式
             build ${{ github.run_number }} · ${{ github.sha }}
-          files: galc-windows-x64.zip
+          files: |
+            galc-windows-x64.zip
+            galc/app/installer/galc-Setup-0.7.0.exe
