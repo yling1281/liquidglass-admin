@@ -68,7 +68,7 @@ jobs:
           flutter create --org com.galc --project-name galc --platforms android .
           python3 scripts/ci_patch.py --platform android
           flutter pub get
-          flutter build apk --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../apk-build.log
+          flutter build apk --release --build-name=0.7.1 --build-number=${{ github.run_number }} 2>&1 | tee ../../apk-build.log
 
       - name: Collect failure info
         if: failure()
@@ -145,7 +145,7 @@ jobs:
           flutter create --org com.galc --project-name galc --platforms ios .
           python3 scripts/ci_patch.py --platform ios
           flutter pub get
-          flutter build ios --release --no-codesign --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../ios-build.log
+          flutter build ios --release --no-codesign --build-name=0.7.1 --build-number=${{ github.run_number }} 2>&1 | tee ../../ios-build.log
           cd ../..
           APP=galc/app/build/ios/iphoneos/Runner.app
           test -d "$APP"
@@ -223,7 +223,7 @@ jobs:
           flutter create --org com.galc --project-name galc --platforms linux .
           python3 scripts/ci_patch.py --platform linux
           flutter pub get
-          flutter build linux --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | tee ../../linux-build.log
+          flutter build linux --release --build-name=0.7.1 --build-number=${{ github.run_number }} 2>&1 | tee ../../linux-build.log
           cp platforms/linux/setup_network.sh build/linux/x64/release/bundle/
           cp platforms/linux/app_icon.png build/linux/x64/release/bundle/
           cp platforms/linux/galc-cli build/linux/x64/release/bundle/
@@ -286,7 +286,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter pub get
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          flutter build windows --release --build-name=0.7.0 --build-number=${{ github.run_number }} 2>&1 | Tee-Object ../../windows-build.log
+          flutter build windows --release --build-name=0.7.1 --build-number=${{ github.run_number }} 2>&1 | Tee-Object ../../windows-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item platforms/windows/setup_network.ps1 build/windows/x64/runner/Release/ -Force
           Set-Location ../..
@@ -295,7 +295,7 @@ jobs:
           Copy-Item -Recurse -Force galc/app/build/windows/x64/runner/Release/* galc/app/installer/payload/
           & 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe' galc/app/installer/setup.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-Item galc-windows-x64.zip,galc/app/installer/galc-Setup-0.7.0.exe | Select-Object Name,Length
+          Get-Item galc-windows-x64.zip,galc/app/installer/galc-Setup-0.7.1.exe | Select-Object Name,Length
       - name: Publish Windows failure log
         if: failure()
         uses: softprops/action-gh-release@v2
@@ -313,8 +313,8 @@ jobs:
           name: galc Windows x64 build ${{ github.run_number }}
           body: |
             galc Windows x64 桌面版
-            推荐下载 galc-Setup-0.7.0.exe 安装包：可选安装目录，目录化部署并创建桌面快捷方式
+            推荐下载 galc-Setup-0.7.1.exe 安装包：可选安装目录，目录化部署并创建桌面快捷方式
             build ${{ github.run_number }} · ${{ github.sha }}
           files: |
             galc-windows-x64.zip
-            galc/app/installer/galc-Setup-0.7.0.exe
+            galc/app/installer/galc-Setup-0.7.1.exe
